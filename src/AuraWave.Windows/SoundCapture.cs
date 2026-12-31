@@ -74,7 +74,7 @@ public sealed unsafe class SoundCapture : IDisposable
             session.State = SoundState.Listening;
 
             long lastSound = TimeProvider.System.GetTimestamp(), lastCheck = lastSound;
-            while (!session.Stop.Wait(15))
+            while (!session.Stop.Wait(8))
             {
                 bool any = false;
                 for (packets.GetNextPacketSize(out uint size); size > 0; packets.GetNextPacketSize(out size))

@@ -232,3 +232,46 @@ public sealed class UserFileTests : IDisposable
         Assert.False(h.CanRedo);
     }
 }
+
+public class SimpleLookTests
+{
+    [Fact]
+    public void Surprise_looks_are_valid_lit_and_calm()
+    {
+        var random = new Random(4);
+        for (int n = 0; n < 60; n++)
+        {
+            var look = Surprise.Make(random) with { Name = "Surprise" };
+            Assert.Equal(look.ToJson(), Profile.FromJson(look.ToJson()).ToJson());
+            var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider();
+            var device = new SimulatedLampDevice(time: time);
+            using var player = new EffectPlayer(device, look with { Speed = Profile.MaxSpeed }, time);
+            for (int ms = 0; ms < 12_000; ms += 20) { player.Tick(); time.Advance(TimeSpan.FromMilliseconds(20)); }
+            FlashCheck.AssertNoFlashing(device);
+            Assert.All(Enumerable.Range(0, 16), i => Assert.True(device.Frames.Max(f => Math.Max(f.Colors[i].R, Math.Max(f.Colors[i].G, f.Colors[i].B))) > 40));
+        }
+    }
+
+    [Fact]
+    public void A_cover_gives_its_own_strong_colors()
+    {
+        static byte[] Picture(params (byte R, byte G, byte B)[] parts) => Enumerable.Range(0, 900).SelectMany(i => { var c = parts[i * parts.Length / 900]; return new byte[] { c.B, c.G, c.R, 255 }; }).ToArray();
+        var colors = CoverColors.Pick(Picture((200, 30, 40), (20, 60, 180), (30, 30, 30), (240, 240, 240)))!.Colors;
+        Assert.Contains(colors, c => c.R > 200 && c.B < 120);
+        Assert.Contains(colors, c => c.B > 200 && c.R < 120);
+        Assert.InRange(CoverColors.Pick(Picture((90, 70, 20)))!.Colors.Count, 3, 5);
+        Assert.Null(CoverColors.Pick(Picture((20, 20, 20), (200, 200, 200))));
+        Assert.Null(CoverColors.Pick([]));
+    }
+
+    [Fact]
+    public void Music_setups_from_1_1_still_open()
+    {
+        var old = UserFile.FromJson("""{"auraWave":1,"music":{"name":"Mine","settings":{"style":"bassPulse","palette":"Lava","sensitivity":1.4,"smoothness":0.2,"brightness":0.8}}}""").Music!.Settings;
+        Assert.Equal((MusicStyle.BassPulse, "Lava", MusicIntensity.Vibe, 1.4f), (old.Style, old.Palette, old.Intensity, old.Sensitivity));
+        var made = new UserFile { Music = new("New", new() { Style = MusicStyle.Orbit, Intensity = MusicIntensity.Party }) };
+        var back = UserFile.FromJson(made.ToJson()).Music!.Settings;
+        Assert.Equal((MusicStyle.Orbit, MusicIntensity.Party, Palette.AutoMix), (back.Style, back.Intensity, back.Palette));
+        Assert.Throws<FormatException>(() => UserFile.FromJson("""{"auraWave":1,"music":{"name":"x","settings":{"intensity":"extreme"}}}"""));
+    }
+}

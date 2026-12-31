@@ -3,7 +3,7 @@ using Microsoft.Extensions.Time.Testing;
 
 namespace AuraWave.Core.Tests;
 
-public class MusicTests
+public class MusicTests(Xunit.Abstractions.ITestOutputHelper log)
 {
     private const int Rate = 48000;
     private delegate (float Left, float Right) Sound(double t);
@@ -20,34 +20,125 @@ public class MusicTests
     private static Sound Square(double hz) => t => Both(t * hz % 1 < 0.5 ? 1 : -1);
     private static Sound Noise(double volume = 1)
     {
-        var random = new Random(1);
-        return _ => ((float)(volume * (random.NextDouble() * 2 - 1)), (float)(volume * (random.NextDouble() * 2 - 1)));
+        var random = new ThreadLocal<Random>(() => new Random(1));
+        return _ => ((float)(volume * (random.Value!.NextDouble() * 2 - 1)), (float)(volume * (random.Value!.NextDouble() * 2 - 1)));
     }
 
-    /// <summary>Plays a sound through the analyzer, a style and the limiter, with sound and lights on the same clock.</summary>
-    private static (SimulatedLampDevice Device, SoundAnalyzer Analyzer) Play(Sound sound, MusicSettings settings, double seconds, Action<MusicVisualizer, int>? each = null)
+    private const int StepMs = 10;
+
+    /// <summary>What the analyzer makes of a sound, every hundredth of a second.</summary>
+    private static SoundFrame[] Hear(Sound sound, double seconds)
     {
-        var time = new FakeTimeProvider();
-        var device = new SimulatedLampDevice(time: time);
         var analyzer = new SoundAnalyzer(Rate);
-        var music = new MusicVisualizer(device.Lamps, () => analyzer.Latest) { Settings = settings };
-        using var player = new EffectPlayer(device, Presets.All[0], time);
-        player.PlayMusic(music);
-        const int stepMs = 10, frames = Rate / 1000 * stepMs;
+        const int frames = Rate / 1000 * StepMs;
         var buffer = new float[frames * 2];
+        var heard = new SoundFrame[(int)(seconds * 1000 / StepMs)];
         long at = 0;
-        for (int ms = 0; ms < seconds * 1000; ms += stepMs)
+        for (int n = 0; n < heard.Length; n++)
         {
             for (int i = 0; i < frames; i++, at++) (buffer[2 * i], buffer[2 * i + 1]) = sound(at / (double)Rate);
             analyzer.Push(buffer);
-            each?.Invoke(music, ms);
-            player.Tick();
-            time.Advance(TimeSpan.FromMilliseconds(stepMs));
+            heard[n] = analyzer.Latest;
         }
-        return (device, analyzer);
+        return heard;
     }
 
-    private static MusicSettings Harshest(MusicStyle style) => new() { Style = style, Palette = "White", Sensitivity = MusicSettings.MaxSensitivity, Smoothness = 0 };
+    private static readonly Lazy<SoundFrame[]> Song = new(() => Hear(TestSong.At, TestSong.End));
+    private static readonly Lazy<SoundFrame[]> Hits = new(() => Hear(t => { var (l, r) = Tone(330, 0.12)(t); float k = Kick(60)(t).Left; return (l + k, r + k); }, 14));
+
+    /// <summary>Plays what was heard through a style and the limiter, with sound and lights on the same clock.</summary>
+    private static (SimulatedLampDevice Device, SoundFrame Last) Play(SoundFrame[] heard, MusicSettings settings, Action<MusicVisualizer, int>? each = null)
+    {
+        var time = new FakeTimeProvider();
+        var device = new SimulatedLampDevice(time: time);
+        var now = SoundFrame.Silence;
+        var music = new MusicVisualizer(device.Lamps, () => now) { Settings = settings };
+        using var player = new EffectPlayer(device, Presets.All[0], time);
+        player.PlayMusic(music);
+        for (int n = 0; n < heard.Length; n++)
+        {
+            now = heard[n];
+            each?.Invoke(music, n * StepMs);
+            player.Tick();
+            time.Advance(TimeSpan.FromMilliseconds(StepMs));
+        }
+        return (device, now);
+    }
+
+    private static (SimulatedLampDevice Device, SoundFrame Last) Play(Sound sound, MusicSettings settings, double seconds, Action<MusicVisualizer, int>? each = null) =>
+        Play(Hear(sound, seconds), settings, each);
+
+    /// <summary>From a drum hit until some light is visibly brighter (6% of full), in the middle of a run of hits.</summary>
+    private static double Delay(MusicSettings settings)
+    {
+        const double gap = 1.0;
+        var frames = Play(Hits.Value, settings).Device.Frames;
+        var delays = new List<double>();
+        for (double hit = 6; hit < 13; hit += gap)
+        {
+            var before = frames.Last(f => f.Time.TotalSeconds <= hit).Colors;
+            var low = before.Select(c => c.Brightness).ToArray();
+            foreach (var f in frames.Where(f => f.Time.TotalSeconds > hit && f.Time.TotalSeconds < hit + gap))
+            {
+                for (int i = 0; i < 16; i++) low[i] = Math.Min(low[i], f.Colors[i].Brightness);
+                if (!Enumerable.Range(0, 16).Any(i => f.Colors[i].Brightness > low[i] + 15)) continue;
+                delays.Add(f.Time.TotalSeconds - hit);
+                break;
+            }
+        }
+        return delays.Count == 0 ? double.NaN : delays.Order().ElementAt(delays.Count / 2) * 1000;
+    }
+
+    private static MusicFeel Feel(MusicSettings settings) =>
+        MusicFeel.Measure(Play(Song.Value, settings).Device.Frames, Delay(settings));
+
+    /// <summary>What made the first version feel flat, kept from coming back. Its numbers were: range 41-63%, breakdown 24-57%, 9 hues.</summary>
+    [Theory, MemberData(nameof(Styles))]
+    public void A_song_feels_alive(MusicStyle style)
+    {
+        foreach (var (intensity, feel) in Enum.GetValues<MusicIntensity>().AsParallel().AsOrdered().Select(i => (i, Feel(new MusicSettings { Style = style, Intensity = i }))).ToList())
+        {
+            log.WriteLine($"FEEL {style,-10} {intensity,-5} {feel}");
+            if (intensity == MusicIntensity.Chill) continue; // calm on purpose
+            Assert.True(feel.Range > 60, $"range {feel}");
+            Assert.True(feel.Loud > feel.Quiet * 2.4, $"loud against quiet {feel}");
+            Assert.True(feel.Hues >= 9, $"hues {feel}");
+            Assert.True(feel.Vivid > 85, $"vivid {feel}");
+            Assert.True(feel.DelayMs <= 110, $"delay {feel}");
+        }
+    }
+
+    [Fact]
+    public void The_shape_of_a_song_is_found()
+    {
+        var a = new SoundAnalyzer(Rate);
+        var drops = new List<double>();
+        var sections = new List<double>();
+        SoundFrame last = SoundFrame.Silence, quiet = last, building = last, full = last;
+        int beatsAtDrop = 0;
+        for (long i = 0; i < TestSong.End * Rate; i++)
+        {
+            double t = i / (double)Rate;
+            var (l, r) = TestSong.At(t);
+            a.Push([l, r]);
+            var f = a.Latest;
+            if (f.Drops != last.Drops) drops.Add(t);
+            if (f.Sections != last.Sections) sections.Add(t);
+            if (t < TestSong.Breakdown + 5) quiet = f;
+            if (t < TestSong.Drop - 1) building = f;
+            if (t < TestSong.Drop + 2) beatsAtDrop = f.Beats;
+            if (t < TestSong.Drop + 12) full = f;
+            last = f;
+        }
+        Assert.InRange(Assert.Single(drops), TestSong.Drop, TestSong.Drop + 0.6);
+        Assert.Contains(sections, s => Math.Abs(s - TestSong.Breakdown) < 1.5);
+        Assert.True(quiet.Drive < 0.25f && full.Drive > 0.8f);
+        Assert.True(quiet.Build < 0.1f && building.Build > 0.7f && full.Build < 0.1f);
+        // Every kick in the loud part counts, even though the bass never stops.
+        Assert.InRange(full.Beats - beatsAtDrop, 10 / TestSong.Beat * 0.9, 10 / TestSong.Beat * 1.1);
+    }
+
+    private static MusicSettings Harshest(MusicStyle style) => new() { Style = style, Intensity = MusicIntensity.Party, Palette = "White", Sensitivity = MusicSettings.MaxSensitivity, Smoothness = 0 };
 
     private static SoundFrame Analyze(Sound sound, double seconds = 3)
     {
@@ -56,8 +147,7 @@ public class MusicTests
         return analyzer.Latest;
     }
 
-    [Theory, MemberData(nameof(Styles))]
-    public void No_sound_can_make_the_lights_flash(MusicStyle style)
+    private static readonly Lazy<SoundFrame[][]> HarshSounds = new(() =>
     {
         Sound gatedNoise = Noise(), gatedSquare = Square(100);
         Sound[] sounds =
@@ -67,15 +157,28 @@ public class MusicTests
             t => t * 8 % 1 < 0.5 ? gatedSquare(t) : (0, 0),
             t => t * 6 % 1 < 0.5 ? (gatedSquare(t).Left, 0) : (0, gatedSquare(t).Right), // jumping between the sides
         ];
-        foreach (var sound in sounds) FlashCheck.AssertNoFlashing(Play(sound, Harshest(style), 12).Device);
+        return sounds.AsParallel().AsOrdered().Select(s => Hear(s, 12)).ToArray();
+    });
+
+    [Theory, MemberData(nameof(Styles))]
+    public void No_sound_can_make_the_lights_flash(MusicStyle style)
+    {
+        Parallel.ForEach(HarshSounds.Value.SelectMany(s => Enum.GetValues<MusicIntensity>().Select(i => (Sound: s, Intensity: i))), x =>
+        {
+            // Black and white shows brightness flashes best; the widest palette shows flashes of single colors.
+            FlashCheck.AssertNoFlashing(Play(x.Sound, Harshest(style) with { Intensity = x.Intensity }).Device);
+            FlashCheck.AssertNoFlashing(Play(x.Sound, Harshest(style) with { Intensity = x.Intensity, Palette = "Full spectrum" }).Device);
+        });
+        foreach (string palette in new[] { "White", Palette.AutoMix })
+            FlashCheck.AssertNoFlashing(Play(Song.Value, Harshest(style) with { Palette = palette }).Device);
     }
 
     [Theory, MemberData(nameof(Styles))]
-    public void Lights_swell_above_a_glow_and_never_go_out(MusicStyle style)
+    public void Beats_can_be_seen_and_lights_never_go_out(MusicStyle style)
     {
-        var frames = Play(Kick(120), Harshest(style), 12).Device.Frames.Where(f => f.Time > TimeSpan.FromSeconds(3)).ToList();
+        var frames = Play(Kick(120), new() { Style = style, Palette = "White" }, 12).Device.Frames.Where(f => f.Time > TimeSpan.FromSeconds(3)).ToList();
         for (int lamp = 0; lamp < 16; lamp++)
-            Assert.True(frames.Min(f => f.Colors[lamp].Brightness) > 40, $"lamp {lamp} nearly goes out");
+            Assert.True(frames.Min(f => f.Colors[lamp].Brightness) > 5, $"lamp {lamp} goes out");
         Assert.True(frames.Max(f => f.Colors[0].Brightness) - frames.Min(f => f.Colors[0].Brightness) > 25, "the beat can't be seen");
     }
 
@@ -84,7 +187,7 @@ public class MusicTests
     {
         var (device, _) = Play(Kick(300), Harshest(MusicStyle.Spectrum), 30, (music, ms) =>
         {
-            if (ms % 90 == 0) music.Settings = Harshest((MusicStyle)(ms / 90 % 4)) with { Palette = ms % 180 == 0 ? "Neon" : "Lava" };
+            if (ms % 90 == 0) music.Settings = Harshest((MusicStyle)(ms / 90 % 8)) with { Palette = ms % 180 == 0 ? "Neon" : "Lava", Intensity = (MusicIntensity)(ms / 270 % 3) };
         });
         FlashCheck.AssertNoFlashing(device);
     }
@@ -117,7 +220,11 @@ public class MusicTests
     }
 
     [Fact]
-    public void A_steady_tone_has_no_beat() => Assert.InRange(Analyze(Tone(80), 20).Beats, 0, 1);
+    public void A_steady_tone_has_no_beat()
+    {
+        var h = Hear(Tone(80), 20);
+        Assert.True(h[^1].Beats <= 1, string.Join(" ", h.Select((f, i) => (f, i)).Where(x => x.i > 0 && x.f.Beats != h[x.i - 1].Beats).Select(x => x.i * StepMs)));
+    }
 
     [Fact]
     public void Left_and_right_are_told_apart()
@@ -133,10 +240,10 @@ public class MusicTests
     [Theory, MemberData(nameof(Styles))]
     public void Silence_settles_into_a_slow_glow(MusicStyle style)
     {
-        var (device, analyzer) = Play(t => t < 5 ? Kick(120)(t) : (0, 0), Harshest(style), 30);
-        Assert.True(analyzer.Latest.IsSilent);
+        var (device, last) = Play(t => t < 5 ? Kick(120)(t) : (0, 0), Harshest(style), 30);
+        Assert.True(last.IsSilent);
         var idle = device.Frames.Where(f => f.Time > TimeSpan.FromSeconds(16)).Select(f => f.Colors[0].Brightness).ToList();
-        Assert.InRange(idle.Min(), 40, 255);
+        Assert.InRange(idle.Min(), 15, 255);
         Assert.InRange(idle.Max(), idle.Min() + 5, 150);
         Assert.All(idle.Zip(idle.Skip(1)), p => Assert.InRange(Math.Abs(p.Second - p.First), 0, 6));
     }

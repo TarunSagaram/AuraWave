@@ -8,10 +8,11 @@
 
 | Feature | |
 | --- | --- |
-| 🎨 **12 presets** | Aurora, Neon Tokyo, Lava, Ocean Waves, Candlelight and more. Recolor each with 12 palettes |
-| 🎵 **Music Vibe** | Four styles that follow whatever your laptop is playing |
+| 🎨 **12 presets** | Aurora, Neon Tokyo, Lava, Ocean Waves, Candlelight and more. Recolor each with any palette |
+| 🌈 **48 palettes** | Neon, warm, cool, nature, pastel, dark and multi-color, with search. Or make your own |
+| 🎵 **Music Vibe** | Eight styles that follow whatever your laptop is playing, from Chill to Party |
 | 💻 **Live laptop view** | See the look on screen before it touches your lights |
-| 🖌️ **Create your own** | Stack layers, light single lamps, pick any color, then save, export and share |
+| 🖌️ **Create your own** | Three easy steps: an effect, colors, and where. Or press **Surprise me** |
 | 🎛️ **Easy tuning** | Speed, brightness and softness, with one click to reset |
 | 🌙 **Runs quietly** | Sits next to the clock and keeps your lighting on while you use other apps |
 
@@ -23,20 +24,33 @@
 
 ![Music Vibe with its visualizer](docs/music-vibe.png)
 
+- **Immersive:** bass rolls from the keys out to the light bar, voices drift, drums sparkle
+- **Fireworks:** every drum bursts somewhere else on a dark sky
+- **Orbit:** two lights chase each other round your laptop
+- **Rise:** light floods up from the front as the song gets fuller
 - **Spectrum:** low to high notes across the keys, bass around the edge
-- **Bass Pulse:** every beat spreads out from the middle
-- **Flow:** colors speed up as the music builds
+- **Bass Pulse:** the whole laptop throbs, with a new color on every beat
+- **Flow:** streams of color that speed up with the music
 - **Stereo:** left and right speakers light their own side
+
+Choose **Chill**, **Vibe** or **Party** for how strongly the lights react. Quiet parts go dark, build-ups rise and drops
+flood the whole laptop. **Auto mix** moves through matching palettes during a song, and **Album art** takes the
+colors from the cover, if your music player shares it with Windows.
 
 ### Create your own look
 
-![The Create screen with layers and single lights](docs/create.png)
+![The Create screen with its three steps](docs/create.png)
 
-Click lights on the laptop, give them a color or gradient, and choose an effect: static, breathing, wave, color cycle,
-flowing colors, comet, ripple and more. Stack up to 16 layers, with undo when something goes wrong. Your presets, music
-setups and palettes live in `Documents\AuraWave\My presets` and can be exported as small `.aurawave` files.
+Pick an effect, pick colors, and pick where: everything, the keyboard, the light bar, one side, or single lights you
+click on the laptop. Every change shows right away, with undo when something goes wrong.
 
-> The Create screen is newer than release 1.0.0. Until the next release, [build it yourself](#build-it-yourself) to try it.
+Want more control? Switch on **Advanced** to stack up to 16 layers, each with its own lights, colors, direction and size.
+
+Your presets, music setups and palettes live in `Documents\AuraWave\My presets` and can be exported as small
+`.aurawave` files.
+
+> Create, the new music styles and most palettes are newer than release 1.0.0. Until the next release,
+> [build it yourself](#build-it-yourself) to try them.
 
 ## Install
 
@@ -75,7 +89,7 @@ You need Windows 11, build 26100 or newer.
 bright-dark-bright cycles a second per light, for imported presets too. Nothing is written to the lights' firmware.
 
 **Private.** No account, no telemetry, no network connections. Music Vibe listens to what the laptop plays, never the
-microphone, and saves no sound. A small log of when Windows gives or takes the lights stays in your Documents folder.
+microphone, and saves no sound. Album covers are only looked at on your PC. A small log of when Windows gives or takes the lights stays in your Documents folder.
 
 **Friendly to Armoury Crate.** AuraWave doesn't stop, change or replace it.
 
@@ -95,7 +109,7 @@ install the newest version. `tools\make-release.ps1` makes the portable zip, and
 | --- | --- |
 | `src/AuraWave.Core` | Safety limiter, effects, palettes, presets, sound analysis and a simulated laptop |
 | `src/AuraWave.App` | The app (WinUI 3) |
-| `src/AuraWave.Windows` | The real lights and the sound capture |
+| `src/AuraWave.Windows` | The real lights, the sound capture and the album colors |
 | `src/AuraWave.LightTest` | A small tool that lights one lamp at a time (`list`, `walk`, `hold`, `--simulate`) |
 | `tests/AuraWave.Core.Tests` | Tests for the limiter, effects, profiles and music |
 

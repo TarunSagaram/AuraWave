@@ -13,18 +13,17 @@ internal sealed class SpectrumRenderer
     private readonly float[] _shown = new float[Bars];
     private long _last = TimeProvider.System.GetTimestamp();
 
-    public void Draw(ICanvasResourceCreator device, CanvasDrawingSession ds, float w, float h, SoundFrame sound, MusicSettings settings)
+    public void Draw(ICanvasResourceCreator device, CanvasDrawingSession ds, float w, float h, SoundFrame sound, Palette palette, float sensitivity)
     {
         float dt = (float)Math.Min(TimeProvider.System.GetElapsedTime(_last).TotalSeconds, 0.1);
         _last = TimeProvider.System.GetTimestamp();
-        var palette = Palette.Find(settings.Palette, settings.PaletteColors);
         float step = w / (2 * Bars), bar = Math.Max(step * 0.62f, 1.5f);
 
         using var bars = new CanvasCommandList(device);
         using (var s = bars.CreateDrawingSession())
             for (int i = 0; i < Bars; i++)
             {
-                float target = Math.Min(sound.Spectrum[i] * settings.Sensitivity, 1);
+                float target = Math.Min(sound.Spectrum[i] * sensitivity, 1);
                 _shown[i] += (target - _shown[i]) * (1 - MathF.Exp(-dt / (target > _shown[i] ? 0.05f : 0.3f)));
                 float height = 4 + (h - 14) * _shown[i];
                 var c = palette.At(i / (float)Bars * 0.85f);

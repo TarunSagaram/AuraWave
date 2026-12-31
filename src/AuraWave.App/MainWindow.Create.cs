@@ -16,24 +16,27 @@ public sealed partial class MainWindow
         (EffectKind.Solid, "Static", 0.1f, 1, 0.5f),
         (EffectKind.Breathe, "Breathing", 0.16f, 1, 0.9f),
         (EffectKind.Wave, "Wave", 0.2f, 1, 0.9f),
-        (EffectKind.Cycle, "Color cycle", 0.08f, 1, 0.5f),
-        (EffectKind.Flow, "Flowing colors", 0.1f, 0.6f, 0.5f),
+        (EffectKind.Cycle, "Cycle", 0.08f, 1, 0.5f),
+        (EffectKind.Flow, "Flow", 0.1f, 0.6f, 0.5f),
         (EffectKind.Comet, "Comet", 0.2f, 1, 0.5f),
         (EffectKind.Ripple, "Ripple", 0.24f, 1.4f, 0.9f),
-        (EffectKind.Flicker, "Candle flicker", 0.8f, 1, 0.6f),
-        (EffectKind.Noise, "Drifting colors", 0.12f, 1.2f, 0.5f),
+        (EffectKind.Flicker, "Candle", 0.8f, 1, 0.6f),
+        (EffectKind.Noise, "Drift", 0.12f, 1.2f, 0.5f),
         (EffectKind.Gradient, "Fixed colors", 0.1f, 0.6f, 0.5f),
     ];
 
     private readonly List<CanvasControl> _layerCards = [];
     private readonly List<ToggleButton> _lightToggles = [];
     private ColorRow _layerColors = null!;
-    private EditHistory<Profile> _edit = new(Blank());
+    private EditHistory<Profile> _edit = new(Fresh());
     private Profile? _savedLook; // what the last save or the starting point looked like
     private UserFile? _editing; // the saved preset being edited, if any
     private int _layer;
 
     private static Profile Blank() => new("", [new Layer(EffectKind.Solid) { Colors = [new(0, 160, 255)] }]) { Softness = 0 };
+
+    /// <summary>What Create opens with: already moving and colorful.</summary>
+    private static Profile Fresh() => new("", [new Layer(EffectKind.Flow) { Colors = Palette.Find("Synthwave").Colors, Speed = 0.1f, Scale = 0.6f }]) { Softness = 0.1f };
 
     private Layer Selected => _edit.Current.Layers[_layer];
     private bool HasUnsavedLook => !ReferenceEquals(_edit.Current, _savedLook) && _edit.Current != _savedLook;
@@ -67,7 +70,7 @@ public sealed partial class MainWindow
         StageArea.SizeChanged += (_, _) => PlaceLights();
         StartFrom.Flyout = new MenuFlyout();
         ((MenuFlyout)StartFrom.Flyout).Opening += (_, _) => FillStartMenu();
-        FillPaletteMenu();
+        SetUpSimple();
     }
 
     private string LightName(LampInfo lamp)
@@ -141,7 +144,7 @@ public sealed partial class MainWindow
 
     private async void OnNewLook(object sender, RoutedEventArgs e)
     {
-        if (await MayReplaceLook()) Open(Blank(), null, "");
+        if (await MayReplaceLook()) Open(Fresh(), null, "");
     }
 
     private void FillStartMenu()
@@ -233,6 +236,7 @@ public sealed partial class MainWindow
         LayerStrip.ScrollIntoView(LayerStrip.SelectedItem);
         _loadingControls = false;
         ShowLayer();
+        ShowSimple();
         ShowHistory();
         _player.Play(_edit.Current, crossfade: true);
     }
@@ -369,30 +373,7 @@ public sealed partial class MainWindow
     {
         int[] picked = lamps.Select(l => l.Index).ToArray();
         foreach (var toggle in _lightToggles) toggle.IsChecked = picked.Contains(_lightToggles.IndexOf(toggle));
+        if (!Advanced.IsOn) { UseSimpleLights(picked); return; }
         ChangeLayer(l => l with { Region = LampRegion.All, Lamps = picked.Length == _device.Lamps.Count ? null : picked });
-    }
-
-    private void FillPaletteMenu()
-    {
-        var menu = new MenuFlyout();
-        foreach (var palette in Palette.BuiltIn) Add(palette.Name, () => UseColors(palette.Colors));
-        menu.Items.Add(new MenuFlyoutSeparator());
-        var mine = _library.Items.Where(i => i.Palette is not null).ToList();
-        foreach (var file in mine) Add(file.Name, () => UseColors(file.Palette!.Colors));
-        if (mine.Count > 0) menu.Items.Add(new MenuFlyoutSeparator());
-        Add("Save these colors as a palette", () => _ = EditPalette(new UserFile { Palette = new(_library.FreeName("My palette"), _layerColors.Colors) }));
-        FromPalette.Flyout = menu;
-
-        void Add(string text, Action run)
-        {
-            var entry = new MenuFlyoutItem { Text = text };
-            entry.Click += (_, _) => run();
-            menu.Items.Add(entry);
-        }
-        void UseColors(IReadOnlyList<RgbColor> colors)
-        {
-            ChangeLayer(l => l with { Colors = colors });
-            ShowLayer();
-        }
     }
 }

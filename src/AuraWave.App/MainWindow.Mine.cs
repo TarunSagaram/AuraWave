@@ -4,6 +4,7 @@ using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.Windows.Storage.Pickers;
 
 namespace AuraWave.App;
@@ -166,23 +167,36 @@ public sealed partial class MainWindow
 
     // Palettes
 
+    private PalettePicker _palettes = null!;       // next to the sliders
+    private PalettePicker _simplePalettes = null!; // Create, simple
+    private PalettePicker _layerPalettes = null!;  // Create, one layer
+
+    private void SetUpPalettes()
+    {
+        _palettes = new(null, _accent) { Width = 390, Height = 400 };
+        _simplePalettes = new("2  Pick colors", _accent);
+        _layerPalettes = new(null, _accent) { Width = 390, Height = 400 };
+        PaletteButton.Flyout = new Flyout { Content = _palettes, Placement = FlyoutPlacementMode.Left };
+        FromPalette.Flyout = new Flyout { Content = _layerPalettes, Placement = FlyoutPlacementMode.Left };
+        SimplePalettes.Child = _simplePalettes;
+        _palettes.Picked += UsePalette;
+        _simplePalettes.Picked += (_, _, palette) => UseSimpleColors(palette.Colors);
+        _layerPalettes.Picked += (_, _, palette) => { ChangeLayer(l => l with { Colors = palette.Colors }); ShowLayer(); };
+        RefreshPalettes();
+    }
+
     private void RefreshPalettes()
     {
-        bool loading = _loadingControls;
-        _loadingControls = true;
-        Palettes.Items.Clear();
-        foreach (var palette in Palette.BuiltIn) Palettes.Items.Add(MakeSwatch(palette));
-        foreach (var file in _library.Items.Where(i => i.Palette is not null))
+        var mine = _library.Items.Where(i => i.Palette is not null).ToList();
+        foreach (var picker in new[] { _palettes, _simplePalettes, _layerPalettes }) picker.Fill(mine, Menu);
+
+        MenuFlyout Menu(UserFile file)
         {
-            var item = MakeSwatch(Palette.Find(null, file.Palette!.Colors));
-            AutomationProperties.SetName(item, file.Name);
-            ToolTipService.SetToolTip(item, file.Name + " (right-click to edit)");
             var menu = new MenuFlyout();
             Add("Edit", () => _ = EditPalette(file));
             Add("Export", () => _ = Export(file));
             Add("Delete", () => Delete(file));
-            item.ContextFlyout = menu;
-            Palettes.Items.Add(item);
+            return menu;
 
             void Add(string text, Action run)
             {
@@ -191,18 +205,20 @@ public sealed partial class MainWindow
                 menu.Items.Add(entry);
             }
         }
-        if (_player is not null)
-        {
-            if (_playingMusic) SelectPalette(_music.Settings.Palette, _music.Settings.PaletteColors);
-            else SelectPalette(_player.Profile.Palette, _player.Profile.PaletteColors);
-        }
-        _loadingControls = loading;
-        FillPaletteMenu();
     }
 
-    private void SelectPalette(string name, IReadOnlyList<RgbColor>? colors) =>
-        Palettes.SelectedItem = Palettes.Items.Cast<GridViewItem>().FirstOrDefault(i => i.Tag is Palette p
-            && (colors is null ? p.Name == name : p.Name == "" && p.Colors.SequenceEqual(colors)));
+    private void SelectPalette(string name, IReadOnlyList<RgbColor>? colors, bool music)
+    {
+        _palettes.Music = music;
+        _palettes.Select(name, colors);
+        ShowPalette(name, Palette.Find(name, colors));
+    }
+
+    private void ShowPalette(string name, Palette palette)
+    {
+        PaletteName.Text = name;
+        PaletteSwatch.Background = PalettePicker.Brush(palette);
+    }
 
     private async void OnNewPalette(object sender, RoutedEventArgs e) =>
         await EditPalette(new UserFile { Palette = new(_library.FreeName("My palette"), [new(0, 229, 160), new(106, 76, 255), new(255, 46, 147)]) });
@@ -222,8 +238,9 @@ public sealed partial class MainWindow
         var saved = file with { Palette = new(UserFile.CleanText(name.Text, UserFile.MaxName), row.Colors) };
         if (!TrySave(saved)) return;
         RefreshPalettes();
-        if (Modes.SelectedItem != CreateMode)
-            Palettes.SelectedItem = Palettes.Items.Cast<GridViewItem>().LastOrDefault(i => i.Tag is Palette { Name: "" } p && p.Colors.SequenceEqual(row.Colors));
+        if (Modes.SelectedItem == CreateMode) return;
+        _palettes.Select(saved.Name, saved.Palette!.Colors);
+        UsePalette(saved.Name, saved.Palette.Colors, Palette.Find(null, saved.Palette.Colors));
     }
 
     // Messages

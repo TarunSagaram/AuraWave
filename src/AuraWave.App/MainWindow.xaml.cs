@@ -21,9 +21,13 @@ public sealed partial class MainWindow : Window
     private const int CardsPerRow = 6;
     private static readonly (MusicStyle Style, string Name, string Description)[] MusicStyles =
     [
-        (MusicStyle.Spectrum, "Spectrum", "Notes across the keys, bass around the edge"),
-        (MusicStyle.BassPulse, "Bass Pulse", "Every beat spreads out from the middle"),
-        (MusicStyle.Flow, "Flow", "Colors that speed up as the music builds"),
+        (MusicStyle.Immersive, "Immersive", "Bass rolls from the keys out to the light bar, voices drift, drums sparkle"),
+        (MusicStyle.Fireworks, "Fireworks", "Every drum bursts somewhere else on a dark sky"),
+        (MusicStyle.Orbit, "Orbit", "Two lights chase each other round your laptop"),
+        (MusicStyle.Rise, "Rise", "Light floods up from the front as the song gets fuller"),
+        (MusicStyle.Spectrum, "Spectrum", "Low to high notes across the keys, bass around the edge"),
+        (MusicStyle.BassPulse, "Bass Pulse", "The whole laptop throbs, with a new color on every beat"),
+        (MusicStyle.Flow, "Flow", "Streams of color that speed up with the music"),
         (MusicStyle.Stereo, "Stereo", "Left and right speakers light their own side"),
     ];
 
@@ -42,6 +46,7 @@ public sealed partial class MainWindow : Window
     private Profile _lastBuiltIn = Presets.All[0]; // with the user's tuning
     private readonly SpectrumRenderer _spectrum = new();
     private readonly SoundCapture _sound = new();
+    private readonly SongCover _cover = new();
     private readonly MusicVisualizer _music;
     private readonly SolidColorBrush _accent;
     private readonly bool _animate = new UISettings().AnimationsEnabled; // Windows' reduced-motion setting
@@ -61,7 +66,7 @@ public sealed partial class MainWindow : Window
         _player = new EffectPlayer(_device, Presets.All[0]);
 
         VersionText.Text = typeof(App).Assembly.GetName().Version?.ToString(3);
-        RefreshPalettes();
+        SetUpPalettes();
         foreach (var preset in Presets.All) Gallery.Items.Add(MakeCard(preset));
         Gallery.SelectedIndex = 0;
         _music = new MusicVisualizer(_device.Lamps, () => _sound.Latest);
@@ -101,6 +106,15 @@ public sealed partial class MainWindow : Window
             // Listen only while there is something to show it on.
             if (_playingMusic && (visible || ControlLights.IsOn)) _sound.Start();
             else _sound.Stop();
+            if (_playingMusic && _music.Settings.Palette == Palette.AlbumArt && (visible || ControlLights.IsOn))
+            {
+                _cover.Check();
+                if (_music.Cover != _cover.Colors)
+                {
+                    _music.Cover = _cover.Colors;
+                    if (Modes.SelectedItem == MusicMode) ShowPalette(Palette.AlbumArt, _cover.Colors ?? Palette.Find(Palette.AlbumArt));
+                }
+            }
             if (visible || ControlLights.IsOn)
             {
                 _player.Tick();
@@ -141,7 +155,7 @@ public sealed partial class MainWindow : Window
         if (_playingMusic) ShowSound();
         if (Modes.SelectedItem == MusicMode) Spectrum.Invalidate();
         if (!_animate || !_lights.WindowInFront) return;
-        var cards = Modes.SelectedItem == MusicMode ? _styleCards : Modes.SelectedItem == MineMode ? _mineCards : Modes.SelectedItem == CreateMode ? _layerCards : _cards;
+        var cards = Modes.SelectedItem == MusicMode ? _styleCards : Modes.SelectedItem == MineMode ? _mineCards : Modes.SelectedItem == CreateMode ? (Advanced.IsOn ? _layerCards : _effectCards) : _cards;
         for (int i = 0; i < Math.Min(cards.Count, 2); i++) cards[(_frame / 2 + i * cards.Count / 2) % cards.Count].Invalidate();
     }
 
@@ -292,7 +306,7 @@ public sealed partial class MainWindow : Window
         double last = Seconds;
         canvas.Draw += (s, e) =>
         {
-            preview.Settings = settings();
+            (preview.Settings, preview.Cover) = (settings(), _cover.Colors);
             preview.Render(Seconds - last, colors);
             last = Seconds;
             LaptopRenderer.DrawCard(s, e.DrawingSession, s.Size.ToVector2(), colors);
@@ -307,7 +321,7 @@ public sealed partial class MainWindow : Window
         float Wave(double speed, double shift) => (float)(0.5 + 0.45 * Math.Sin(t * speed + shift));
         return new()
         {
-            IsSilent = false, Beats = (int)(t / 1.2), Bass = MathF.Exp(-(float)(t % 1.2) * 2),
+            IsSilent = false, Drive = 0.85f, Beats = (int)(t / 1.2), Hits = (int)(t / 0.6), Bass = MathF.Exp(-(float)(t % 1.2) * 2),
             LowMid = Wave(1.7, 0), HighMid = Wave(2.1, 2), Treble = Wave(2.6, 4), Energy = Wave(0.8, 1), Left = Wave(1.3, 0), Right = Wave(1.3, 2.6),
         };
     }
@@ -319,21 +333,6 @@ public sealed partial class MainWindow : Window
         var item = new GridViewItem { Content = card, HorizontalContentAlignment = HorizontalAlignment.Stretch, Margin = new(0, 0, 8, 8) };
         AutomationProperties.SetName(item, title);
         ToolTipService.SetToolTip(item, description);
-        return item;
-    }
-
-    private static GridViewItem MakeSwatch(Palette palette)
-    {
-        var brush = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 1) };
-        for (int i = 0; i <= 8; i++)
-        {
-            var c = palette.At(i / 8f * (palette.Colors.Count - 1f) / palette.Colors.Count);
-            brush.GradientStops.Add(new() { Offset = i / 8.0, Color = Color.FromArgb(255, c.R, c.G, c.B) });
-        }
-        var swatch = new Border { Width = 56, Height = 32, CornerRadius = new(6), Background = brush };
-        var item = new GridViewItem { Content = swatch, Tag = palette };
-        AutomationProperties.SetName(item, palette.Name + " palette");
-        ToolTipService.SetToolTip(item, palette.Name);
         return item;
     }
 
@@ -359,7 +358,9 @@ public sealed partial class MainWindow : Window
         Gallery.Visibility = If(mode == PresetsMode);
         MinePanel.Visibility = MineButtons.Visibility = If(mode == MineMode);
         MusicPanel.Visibility = SoundStatus.Visibility = If(mode == MusicMode);
-        CreatePanel.Visibility = LayerPanel.Visibility = LightPicker.Visibility = LayerHint.Visibility = If(mode == CreateMode);
+        CreatePanel.Visibility = LightPicker.Visibility = Advanced.Visibility = If(mode == CreateMode);
+        LayerPanel.Visibility = If(mode == CreateMode && Advanced.IsOn);
+        SimplePanel.Visibility = If(mode == CreateMode && !Advanced.IsOn);
         TunePanel.Visibility = If(mode != CreateMode);
 
         _selected = mode == MineMode ? (Mine.SelectedItem as GridViewItem)?.Tag as UserFile : null;
@@ -388,7 +389,10 @@ public sealed partial class MainWindow : Window
         PresetDescription.Visibility = Visibility.Visible;
         (Speed.Header, Softness.Header) = ("Sensitivity", "Smoothness");
         (Speed.Maximum, Speed.Minimum) = (MusicSettings.MaxSensitivity, MusicSettings.MinSensitivity);
-        SelectPalette(settings.Palette, settings.PaletteColors);
+        SelectPalette(settings.Palette, settings.PaletteColors, music: true);
+        IntensityPanel.Visibility = Visibility.Visible;
+        (ChillButton.IsChecked, VibeButton.IsChecked, PartyButton.IsChecked) =
+            (settings.Intensity == MusicIntensity.Chill, settings.Intensity == MusicIntensity.Vibe, settings.Intensity == MusicIntensity.Party);
         PalettePanel.Visibility = Visibility.Visible;
         Customize.Visibility = Visibility.Collapsed;
         Speed.Value = settings.Sensitivity;
@@ -413,7 +417,7 @@ public sealed partial class MainWindow : Window
     }
 
     private void OnDrawSpectrum(CanvasControl sender, CanvasDrawEventArgs args) =>
-        _spectrum.Draw(sender, args.DrawingSession, (float)sender.ActualWidth, (float)sender.ActualHeight, _sound.Latest, _music.Settings);
+        _spectrum.Draw(sender, args.DrawingSession, (float)sender.ActualWidth, (float)sender.ActualHeight, _sound.Latest, _music.CurrentPalette, _music.Settings.Sensitivity);
 
     private void OnStylesSizeChanged(object sender, SizeChangedEventArgs e)
     {
@@ -428,7 +432,8 @@ public sealed partial class MainWindow : Window
         PresetDescription.Visibility = preset.Description == "" ? Visibility.Collapsed : Visibility.Visible;
         (Speed.Header, Softness.Header) = ("Speed", "Softness");
         (Speed.Minimum, Speed.Maximum) = (0.25, 2);
-        SelectPalette(preset.Palette, preset.PaletteColors);
+        SelectPalette(preset.Palette, preset.PaletteColors, music: false);
+        IntensityPanel.Visibility = Visibility.Collapsed;
         // A palette changes nothing when every layer has colors of its own.
         PalettePanel.Visibility = preset.Layers.All(l => l.Colors is not null) ? Visibility.Collapsed : Visibility.Visible;
         Customize.Visibility = Visibility.Visible;
@@ -440,12 +445,9 @@ public sealed partial class MainWindow : Window
         _player.Play(preset, crossfade: true);
     }
 
-    private void OnPaletteChanged(object sender, SelectionChangedEventArgs e)
+    private void UsePalette(string name, IReadOnlyList<RgbColor>? own, Palette palette)
     {
-        if (_loadingControls || (Palettes.SelectedItem as GridViewItem)?.Tag is not Palette palette) return;
-        var own = palette.Name == "" ? palette.Colors : null;
-        string name = AutomationProperties.GetName((GridViewItem)Palettes.SelectedItem);
-        name = own is null ? palette.Name : name;
+        ShowPalette(name, palette);
         if (_playingMusic)
         {
             _player.StartCrossfade();
@@ -453,6 +455,11 @@ public sealed partial class MainWindow : Window
         }
         else Tune(_player.Profile with { Palette = name, PaletteColors = own }, crossfade: true);
     }
+
+    private void OnIntensity(object sender, RoutedEventArgs e) => ShowMusic(_music.Settings with
+    {
+        Intensity = ReferenceEquals(sender, ChillButton) ? MusicIntensity.Chill : ReferenceEquals(sender, PartyButton) ? MusicIntensity.Party : MusicIntensity.Vibe,
+    });
 
     private void OnTuned(object sender, RangeBaseValueChangedEventArgs e)
     {

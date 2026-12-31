@@ -27,10 +27,13 @@ public class EffectTests
     }
 
     [Fact]
-    public void There_are_12_different_presets_and_palettes()
+    public void Presets_and_palettes_are_complete()
     {
         Assert.Equal(12, Presets.All.Select(p => p.Name).Distinct().Count());
-        Assert.Equal(12, Palette.BuiltIn.Select(p => p.Name).Distinct().Count());
+        Assert.True(Palette.BuiltIn.Count >= 36);
+        Assert.Equal(Palette.BuiltIn.Count, Palette.BuiltIn.Select(p => p.Name).Distinct().Count());
+        Assert.All(Palette.BuiltIn, p => Assert.InRange(p.Colors.Count, 4, 6));
+        Assert.All(Palette.Groups, g => Assert.True(Palette.BuiltIn.Count(p => p.Group == g) >= 5));
         Assert.All(Presets.All, p => Assert.Contains(Palette.BuiltIn, x => x.Name == p.Palette));
     }
 
@@ -106,7 +109,19 @@ public class EffectTests
             engine.Render(Preset(name) with { Palette = palette.Name }, 3, colors);
             looks.Add(string.Join(",", colors));
         }
-        Assert.Equal(12, looks.Count);
+        Assert.Equal(name == "Clean White" ? Palette.BuiltIn.Select(p => p.Colors[0]).Distinct().Count() : Palette.BuiltIn.Count, looks.Count);
+    }
+
+    [Fact]
+    public void Palettes_stay_vivid_between_their_colors()
+    {
+        foreach (var palette in Palette.BuiltIn.Where(p => p.Group != "Pastel"))
+            for (int i = 0; i < 48; i++)
+            {
+                var c = palette.At(i / 48f);
+                double top = Math.Max(c.R, Math.Max(c.G, c.B)), low = Math.Min(c.R, Math.Min(c.G, c.B));
+                Assert.True(1 - low / top > 0.3, $"{palette.Name} is greyish at {i}: {c}");
+            }
     }
 
     [Fact]

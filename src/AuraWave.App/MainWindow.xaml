@@ -28,6 +28,11 @@
         <Setter Property="Foreground" Value="#A6ABB8" />
         <Setter Property="FontSize" Value="13" />
       </Style>
+      <Style x:Key="Step" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+      </Style>
       <Style x:Key="Section" TargetType="TextBlock">
         <Setter Property="FontSize" Value="16" />
         <Setter Property="FontWeight" Value="SemiBold" />
@@ -36,6 +41,18 @@
       <SolidColorBrush x:Key="InfoBarSuccessSeverityBackgroundBrush" Color="#F21B1E28" />
       <SolidColorBrush x:Key="InfoBarWarningSeverityBackgroundBrush" Color="#F21B1E28" />
       <SolidColorBrush x:Key="InfoBarErrorSeverityBackgroundBrush" Color="#F21B1E28" />
+      <StaticResource x:Key="ToggleButtonBackgroundChecked" ResourceKey="AccentGlow" />
+      <StaticResource x:Key="ToggleButtonBackgroundCheckedPointerOver" ResourceKey="AccentGlow" />
+      <StaticResource x:Key="ToggleButtonBackgroundCheckedPressed" ResourceKey="AccentGlow" />
+      <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="Black" />
+      <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="Black" />
+      <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="Black" />
+      <StaticResource x:Key="AccentButtonBackground" ResourceKey="AccentGlow" />
+      <StaticResource x:Key="AccentButtonBackgroundPointerOver" ResourceKey="AccentGlow" />
+      <StaticResource x:Key="AccentButtonBackgroundPressed" ResourceKey="AccentGlow" />
+      <SolidColorBrush x:Key="AccentButtonForeground" Color="Black" />
+      <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="Black" />
+      <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="Black" />
       <Style x:Key="IconButton" TargetType="Button">
         <Setter Property="FontFamily" Value="{ThemeResource SymbolThemeFontFamily}" />
         <Setter Property="FontSize" Value="14" />
@@ -127,18 +144,39 @@
           <Button Grid.Column="2" Style="{StaticResource IconButton}" Content="&#xE777;" Click="OnReset" ToolTipService.ToolTip="Undo your changes" AutomationProperties.Name="Reset" />
         </Grid>
         <TextBlock x:Name="PresetDescription" Style="{StaticResource Quiet}" TextWrapping="Wrap" />
-        <HyperlinkButton x:Name="Customize" Content="Edit layers and lights" Click="OnCustomize" Padding="0,2" Foreground="{StaticResource AccentGlow}" />
+        <HyperlinkButton x:Name="Customize" Content="Customize" Click="OnCustomize" Padding="0,2" Foreground="{StaticResource AccentGlow}" />
+        <Grid x:Name="IntensityPanel" ColumnSpacing="6" Margin="0,4,0,4" AutomationProperties.Name="Intensity">
+          <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
+          <ToggleButton x:Name="ChillButton" Content="Chill" HorizontalAlignment="Stretch" Click="OnIntensity" ToolTipService.ToolTip="Soft and slow" />
+          <ToggleButton x:Name="VibeButton" Grid.Column="1" Content="Vibe" HorizontalAlignment="Stretch" Click="OnIntensity" ToolTipService.ToolTip="Deep and lively" />
+          <ToggleButton x:Name="PartyButton" Grid.Column="2" Content="Party" HorizontalAlignment="Stretch" Click="OnIntensity" ToolTipService.ToolTip="Fast, with new colors on every beat" />
+        </Grid>
         <StackPanel x:Name="PalettePanel">
         <Grid Margin="0,2,0,2">
-          <TextBlock Text="Palette" Style="{StaticResource Quiet}" VerticalAlignment="Center" />
+          <TextBlock Text="Colors" Style="{StaticResource Quiet}" VerticalAlignment="Center" />
           <Button Style="{StaticResource IconButton}" Content="&#xE710;" Click="OnNewPalette" HorizontalAlignment="Right" ToolTipService.ToolTip="Make your own palette" AutomationProperties.Name="New palette" />
         </Grid>
-        <GridView x:Name="Palettes" SelectionMode="Single" SelectionChanged="OnPaletteChanged" Margin="-4,0,-8,6"
-                  AutomationProperties.Name="Palette" ScrollViewer.VerticalScrollMode="Disabled" />
+        <Button x:Name="PaletteButton" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch" Padding="6" Margin="0,0,0,8" AutomationProperties.Name="Choose colors">
+          <Grid ColumnSpacing="10">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="112" /><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <Border x:Name="PaletteSwatch" Height="32" CornerRadius="5" />
+            <TextBlock x:Name="PaletteName" Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+            <FontIcon Grid.Column="2" Glyph="&#xE70D;" FontSize="12" Margin="0,0,6,0" />
+          </Grid>
+        </Button>
         </StackPanel>
         <Slider x:Name="Speed" Header="Speed" Minimum="0.25" Maximum="2" StepFrequency="0.05" SmallChange="0.05" ValueChanged="OnTuned" />
         <Slider x:Name="Brightness" Header="Brightness" Minimum="5" Maximum="100" StepFrequency="1" ValueChanged="OnTuned" />
         <Slider x:Name="Softness" Header="Softness" Minimum="0" Maximum="100" StepFrequency="1" ValueChanged="OnTuned" />
+        </StackPanel>
+
+        <StackPanel x:Name="SimplePanel" Visibility="Collapsed" Spacing="8">
+          <TextBlock Text="Make your own" FontSize="26" FontWeight="SemiBold" />
+          <TextBlock x:Name="SimpleHint" Style="{StaticResource Quiet}" TextWrapping="Wrap" />
+          <TextBlock Text="Your colors (click one to change it)" Style="{StaticResource Quiet}" Margin="0,6,0,0" />
+          <Border x:Name="SimpleColors" />
+          <Slider x:Name="SimpleSpeed" Header="Speed" Minimum="0.25" Maximum="2" StepFrequency="0.05" SmallChange="0.05" ValueChanged="OnSimpleTuned" />
+          <Slider x:Name="SimpleBrightness" Header="Brightness" Minimum="5" Maximum="100" StepFrequency="1" ValueChanged="OnSimpleTuned" />
         </StackPanel>
 
         <StackPanel x:Name="LayerPanel" Visibility="Collapsed" Spacing="8">
@@ -160,7 +198,7 @@
           </StackPanel>
           <Grid>
             <TextBlock x:Name="ColorsTitle" Style="{StaticResource Quiet}" VerticalAlignment="Center" />
-            <DropDownButton x:Name="FromPalette" Content="Palettes" HorizontalAlignment="Right" Padding="10,4" />
+            <DropDownButton x:Name="FromPalette" Content="Palettes" AutomationProperties.Name="Palettes for this layer" HorizontalAlignment="Right" Padding="10,4" />
           </Grid>
           <Border x:Name="LayerColors" />
           <Slider x:Name="LayerSpeed" Header="Speed" Minimum="0.02" Maximum="1.5" StepFrequency="0.02" SmallChange="0.02" ValueChanged="OnLayerTuned" />
@@ -194,7 +232,8 @@
           <Button Content="Import" Click="OnImport" />
           <Button Content="New" Click="OnNewLook" />
         </StackPanel>
-        <TextBlock x:Name="LayerHint" Text="Layers, from bottom to top" Style="{StaticResource Quiet}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0" Visibility="Collapsed" />
+        <ToggleSwitch x:Name="Advanced" OnContent="Advanced" OffContent="Advanced" MinWidth="0" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,14,0"
+                      Visibility="Collapsed" Toggled="OnAdvanced" ToolTipService.ToolTip="Layers, single effects and fine controls" AutomationProperties.Name="Advanced" />
       </Grid>
       <GridView x:Name="Gallery" SelectionMode="Single" SelectionChanged="OnPresetChanged" SizeChanged="OnGallerySizeChanged"
                 Margin="-4,0,0,0" AutomationProperties.Name="Presets" ScrollViewer.VerticalScrollMode="Disabled" />
@@ -204,8 +243,9 @@
       </Grid>
       <StackPanel x:Name="CreatePanel" Height="200" Spacing="10" Visibility="Collapsed">
         <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button x:Name="SurpriseButton" Content="Surprise me" Click="OnSurprise" ToolTipService.ToolTip="A random look. Click again for another." />
           <TextBox x:Name="LookName" Width="230" MaxLength="40" PlaceholderText="Name your look" AutomationProperties.Name="Name" />
-          <Button x:Name="SaveLook" Content="Save" Click="OnSaveLook" />
+          <Button x:Name="SaveLook" Content="Save" Style="{StaticResource AccentButtonStyle}" Click="OnSaveLook" />
           <DropDownButton x:Name="StartFrom" Content="Start from" />
           <Button x:Name="UndoButton" Style="{StaticResource IconButton}" Content="&#xE7A7;" Click="OnUndo" ToolTipService.ToolTip="Undo (Ctrl+Z)" AutomationProperties.Name="Undo">
             <Button.KeyboardAccelerators><KeyboardAccelerator Key="Z" Modifiers="Control" /></Button.KeyboardAccelerators>
@@ -214,7 +254,34 @@
             <Button.KeyboardAccelerators><KeyboardAccelerator Key="Y" Modifiers="Control" /></Button.KeyboardAccelerators>
           </Button>
         </StackPanel>
-        <Grid ColumnSpacing="8">
+        <Grid x:Name="SimpleSteps" ColumnSpacing="24" Height="158" Margin="0,0,8,0">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="5*" />
+            <ColumnDefinition Width="4*" />
+            <ColumnDefinition Width="230" />
+          </Grid.ColumnDefinitions>
+          <Grid RowSpacing="6">
+            <Grid.RowDefinitions><RowDefinition Height="32" /><RowDefinition /></Grid.RowDefinitions>
+            <TextBlock Text="1  Pick an effect" Style="{StaticResource Step}" />
+            <GridView x:Name="SimpleEffects" Grid.Row="1" Margin="0" SelectionMode="Single" SelectionChanged="OnSimpleEffect" SizeChanged="OnSimpleEffectsSize" AutomationProperties.Name="Effects" />
+          </Grid>
+          <Border x:Name="SimplePalettes" Grid.Column="1" />
+          <Grid Grid.Column="2" RowSpacing="6">
+            <Grid.RowDefinitions><RowDefinition Height="32" /><RowDefinition /></Grid.RowDefinitions>
+            <TextBlock Text="3  Pick where" Style="{StaticResource Step}" />
+            <Grid Grid.Row="1" ColumnSpacing="6" RowSpacing="6">
+              <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
+              <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition /></Grid.RowDefinitions>
+              <ToggleButton x:Name="WhereAll" Grid.ColumnSpan="2" Content="Everything" HorizontalAlignment="Stretch" Padding="8,3" Click="OnWhere" />
+              <ToggleButton x:Name="WhereKeys" Grid.Row="1" Content="Keyboard" HorizontalAlignment="Stretch" Padding="8,3" Click="OnWhere" />
+              <ToggleButton x:Name="WhereBar" Grid.Row="1" Grid.Column="1" Content="Light bar" HorizontalAlignment="Stretch" Padding="8,3" Click="OnWhere" />
+              <ToggleButton x:Name="WhereLeft" Grid.Row="2" Content="Left" HorizontalAlignment="Stretch" Padding="8,3" Click="OnWhere" />
+              <ToggleButton x:Name="WhereRight" Grid.Row="2" Grid.Column="1" Content="Right" HorizontalAlignment="Stretch" Padding="8,3" Click="OnWhere" />
+              <TextBlock Grid.Row="3" Grid.ColumnSpan="2" Text="Or click lights on the laptop." Style="{StaticResource Quiet}" FontSize="12" />
+            </Grid>
+          </Grid>
+        </Grid>
+        <Grid x:Name="LayerRow" ColumnSpacing="8" Visibility="Collapsed">
           <Grid.ColumnDefinitions>
             <ColumnDefinition Width="Auto" />
             <ColumnDefinition Width="*" />

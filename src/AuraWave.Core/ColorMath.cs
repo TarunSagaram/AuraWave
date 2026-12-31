@@ -43,4 +43,30 @@ internal static class ColorMath
                                  -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s,
                                  -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s), Vector3.Zero, Vector3.One);
     }
+
+    /// <summary>
+    /// Mixes two OKLab colors. Halfway between, say, pink and cyan a plain mix is grey; this keeps most of the
+    /// colorfulness the two ends have.
+    /// </summary>
+    public static Vector3 MixLab(Vector3 a, Vector3 b, float t)
+    {
+        var mixed = Vector3.Lerp(a, b, t);
+        float chroma = MathF.Sqrt(mixed.Y * mixed.Y + mixed.Z * mixed.Z);
+        float wanted = float.Lerp(MathF.Sqrt(a.Y * a.Y + a.Z * a.Z), MathF.Sqrt(b.Y * b.Y + b.Z * b.Z), t);
+        // Whites have next to no color to keep, and must blend without a jump.
+        float strength = Math.Clamp((wanted - 0.04f) / 0.06f, 0, 1);
+        float gain = Math.Min(float.Lerp(1, wanted / Math.Max(chroma, 1e-5f), 0.95f * strength), 5);
+        // Lighter colors can't be as colorful, so make a little room.
+        mixed.X *= 1 - 0.18f * strength * Math.Clamp(1 - chroma / Math.Max(wanted, 0.001f), 0, 1);
+        return new(mixed.X, mixed.Y * gain, mixed.Z * gain);
+    }
+
+    /// <summary>A little purer than on a screen: lamps make weak admixtures look stronger, which washes colors out.</summary>
+    public static Vector3 Deepen(Vector3 c)
+    {
+        float top = Math.Max(c.X, Math.Max(c.Y, c.Z));
+        if (top <= 1e-6f) return c;
+        return new(Purer(c.X), Purer(c.Y), Purer(c.Z));
+        float Purer(float v) => top * MathF.Pow(Math.Max(v, 0) / top, 1.35f);
+    }
 }
