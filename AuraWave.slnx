@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="src/AuraWave.Core/AuraWave.Core.csproj" />
+  <Project Path="src/AuraWave.Windows/AuraWave.Windows.csproj" />
+  <Project Path="src/AuraWave.App/AuraWave.App.csproj" />
+  <Project Path="src/AuraWave.LightTest/AuraWave.LightTest.csproj" />
+  <Project Path="tests/AuraWave.Core.Tests/AuraWave.Core.Tests.csproj" />
+</Solution>

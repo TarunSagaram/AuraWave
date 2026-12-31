@@ -1,0 +1,9 @@
+bin/
+obj/
+artifacts/
+.vs/
+*.user
+*.msix
+*.pfx
+TestResults/
+tools/dotnet-install.ps1

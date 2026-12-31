@@ -1,0 +1,15 @@
+<Project>
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <Version>1.0.0</Version>
+    <!-- Keep the builder's own folder names out of the programs. -->
+    <PathMap>$(MSBuildThisFileDirectory)=/src/,$(LOCALAPPDATA)\AuraWave\artifacts\=/artifacts/</PathMap>
+    <DebugType Condition="'$(Configuration)' == 'Release'">none</DebugType>
+    <!-- Build output (bin and obj) stays out of the source folder, which may be in a synced folder such as OneDrive. -->
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+    <ArtifactsPath Condition="'$(LOCALAPPDATA)' != ''">$(LOCALAPPDATA)\AuraWave\artifacts</ArtifactsPath>
+  </PropertyGroup>
+</Project>

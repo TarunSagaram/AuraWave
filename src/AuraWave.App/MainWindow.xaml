@@ -1,0 +1,116 @@
+<Window x:Class="AuraWave.App.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:canvas="using:Microsoft.Graphics.Canvas.UI.Xaml"
+        Title="AuraWave">
+  <Window.SystemBackdrop>
+    <MicaBackdrop Kind="BaseAlt" />
+  </Window.SystemBackdrop>
+
+  <Grid x:Name="Root" RequestedTheme="Dark" Background="#D90A0B10">
+    <Grid.Resources>
+      <!-- One shared brush: its color follows the active preset. -->
+      <SolidColorBrush x:Key="AccentGlow" Color="#00E5A0" />
+      <StaticResource x:Key="SliderTrackValueFill" ResourceKey="AccentGlow" />
+      <StaticResource x:Key="SliderTrackValueFillPointerOver" ResourceKey="AccentGlow" />
+      <StaticResource x:Key="SliderTrackValueFillPressed" ResourceKey="AccentGlow" />
+      <StaticResource x:Key="SliderThumbBackground" ResourceKey="AccentGlow" />
+      <StaticResource x:Key="SliderThumbBackgroundPointerOver" ResourceKey="AccentGlow" />
+      <StaticResource x:Key="SliderThumbBackgroundPressed" ResourceKey="AccentGlow" />
+      <StaticResource x:Key="SelectorBarItemPillFill" ResourceKey="AccentGlow" />
+      <StaticResource x:Key="ToggleSwitchFillOn" ResourceKey="AccentGlow" />
+      <StaticResource x:Key="ToggleSwitchFillOnPointerOver" ResourceKey="AccentGlow" />
+      <StaticResource x:Key="ToggleSwitchFillOnPressed" ResourceKey="AccentGlow" />
+      <StaticResource x:Key="GridViewItemSelectedBorderBrush" ResourceKey="AccentGlow" />
+      <StaticResource x:Key="GridViewItemSelectedPointerOverBorderBrush" ResourceKey="AccentGlow" />
+      <StaticResource x:Key="GridViewItemSelectedPressedBorderBrush" ResourceKey="AccentGlow" />
+      <Style x:Key="Quiet" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="#A6ABB8" />
+        <Setter Property="FontSize" Value="13" />
+      </Style>
+      <Style x:Key="Section" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="16" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+      </Style>
+    </Grid.Resources>
+    <Grid.RowDefinitions>
+      <RowDefinition Height="44" />
+      <RowDefinition Height="*" />
+      <RowDefinition Height="Auto" />
+    </Grid.RowDefinitions>
+    <Grid.ColumnDefinitions>
+      <ColumnDefinition Width="*" />
+      <ColumnDefinition Width="308" />
+    </Grid.ColumnDefinitions>
+
+    <!-- Covers the whole window so the glow never ends at a panel edge. The laptop itself is fitted into StageArea. -->
+    <canvas:CanvasControl x:Name="Stage" Grid.RowSpan="3" Grid.ColumnSpan="2" ClearColor="Transparent" Draw="OnDrawStage"
+                          IsHitTestVisible="False" AutomationProperties.Name="Live laptop view" />
+
+    <Grid x:Name="TitleArea" Grid.ColumnSpan="2" Background="Transparent">
+      <StackPanel Orientation="Horizontal" Spacing="10" Margin="20,0,0,0" VerticalAlignment="Center">
+        <Ellipse Width="12" Height="12" Fill="{StaticResource AccentGlow}" />
+        <TextBlock Text="AuraWave" FontWeight="SemiBold" FontSize="14" />
+      </StackPanel>
+    </Grid>
+
+    <Grid x:Name="StageArea" Grid.Row="1">
+      <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="20,4,20,0" Padding="12,6" CornerRadius="14"
+              Background="#E616181F" BorderBrush="#40FFFFFF" BorderThickness="1">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Ellipse x:Name="StatusDot" Width="8" Height="8" VerticalAlignment="Center" />
+          <TextBlock x:Name="StatusText" FontSize="13" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+      </Border>
+    </Grid>
+
+    <ScrollViewer Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto">
+      <StackPanel Margin="4,4,24,12" Spacing="6">
+        <Grid Margin="0,0,0,2">
+          <TextBlock Text="Control my lights" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <ToggleSwitch x:Name="ControlLights" OnContent="" OffContent="" MinWidth="0" HorizontalAlignment="Right"
+                        AutomationProperties.Name="Control my lights" Toggled="OnControlLightsToggled" />
+        </Grid>
+        <StackPanel x:Name="BackgroundPanel" Visibility="Collapsed" Margin="0,-6,0,6">
+          <TextBlock x:Name="BackgroundText" Style="{StaticResource Quiet}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+          <HyperlinkButton x:Name="OpenSettings" Content="Open lighting settings" Click="OnOpenSettings" Padding="0,4" Foreground="{StaticResource AccentGlow}" />
+        </StackPanel>
+        <Grid>
+          <TextBlock x:Name="PresetName" FontSize="26" FontWeight="SemiBold" />
+          <Button Content="Reset" Click="OnReset" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTipService.ToolTip="Undo your changes to this preset" />
+        </Grid>
+        <TextBlock x:Name="PresetDescription" Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="0,0,0,10" />
+        <TextBlock Text="Palette" Style="{StaticResource Quiet}" />
+        <GridView x:Name="Palettes" SelectionMode="Single" SelectionChanged="OnPaletteChanged" Margin="-4,0,-8,6"
+                  AutomationProperties.Name="Palette" ScrollViewer.VerticalScrollMode="Disabled" />
+        <Slider x:Name="Speed" Header="Speed" Minimum="0.25" Maximum="2" StepFrequency="0.05" SmallChange="0.05" ValueChanged="OnTuned" />
+        <Slider x:Name="Brightness" Header="Brightness" Minimum="5" Maximum="100" StepFrequency="1" ValueChanged="OnTuned" />
+        <Slider x:Name="Softness" Header="Softness" Minimum="0" Maximum="100" StepFrequency="1" ValueChanged="OnTuned" />
+      </StackPanel>
+    </ScrollViewer>
+
+    <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Margin="20,8,16,14" Spacing="6">
+      <Grid>
+      <SelectorBar x:Name="Modes" SelectionChanged="OnModeChanged" Margin="-12,0,0,0" AutomationProperties.Name="Mode">
+        <SelectorBarItem x:Name="PresetsMode" Text="Presets" FontSize="16" FontWeight="SemiBold" IsSelected="True" />
+        <SelectorBarItem x:Name="MusicMode" Text="Music Vibe" FontSize="16" FontWeight="SemiBold">
+          <SelectorBarItem.Icon>
+            <FontIcon Glyph="&#xE8D6;" />
+          </SelectorBarItem.Icon>
+        </SelectorBarItem>
+      </SelectorBar>
+        <TextBlock x:Name="SoundStatus" Style="{StaticResource Quiet}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                   Margin="0,0,8,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+      </Grid>
+      <GridView x:Name="Gallery" SelectionMode="Single" SelectionChanged="OnPresetChanged" SizeChanged="OnGallerySizeChanged"
+                Margin="-4,0,0,0" AutomationProperties.Name="Presets" ScrollViewer.VerticalScrollMode="Disabled" />
+      <!-- The same height as the two rows of presets, so the laptop doesn't move when switching. -->
+      <StackPanel x:Name="MusicPanel" Visibility="Collapsed">
+        <GridView x:Name="Styles" SelectionMode="Single" SelectionChanged="OnStyleChanged" SizeChanged="OnStylesSizeChanged"
+                  Margin="-4,0,0,0" AutomationProperties.Name="Music style" ScrollViewer.VerticalScrollMode="Disabled" />
+        <canvas:CanvasControl x:Name="Spectrum" Height="92" Margin="0,0,8,8" ClearColor="Transparent" Draw="OnDrawSpectrum"
+                              AutomationProperties.Name="Music visualizer" />
+      </StackPanel>
+    </StackPanel>
+  </Grid>
+</Window>
