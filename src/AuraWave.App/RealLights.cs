@@ -42,6 +42,9 @@ internal sealed class RealLights(FakeLights fake)
         }
     }
 
+    /// <summary>Whether the lights took a new step in the last tick, or null while they aren't under control.</summary>
+    public bool? Stepped => _session is { InControl: true } s ? s.Stepped : null;
+
     public LightState State =>
         !_wanted ? LightState.Off
         : _failed ? LightState.Failed

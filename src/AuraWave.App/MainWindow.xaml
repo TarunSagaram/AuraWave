@@ -110,15 +110,103 @@
     </Grid>
 
     <Grid x:Name="StageArea" Grid.Row="1">
-      <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="20,4,20,0" Padding="12,6" CornerRadius="14"
+      <Canvas x:Name="LightPicker" Visibility="Collapsed">
+        <Border x:Name="PaintArea" Visibility="Collapsed" Background="#01000000" CornerRadius="8" PointerPressed="OnPaintDown" PointerMoved="OnPaintMove" PointerReleased="OnPaintUp" PointerCaptureLost="OnPaintUp" />
+      </Canvas>
+      <Canvas>
+        <StackPanel x:Name="KeyboardNote" Width="300" Spacing="6" Visibility="Collapsed">
+          <TextBlock x:Name="KeyboardCaption" Style="{StaticResource Quiet}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" />
+          <Button x:Name="LightKeyboard" Content="Run the keyboard test to light it up" HorizontalAlignment="Center" Click="OnOpenKeyboardTest" BorderBrush="{StaticResource AccentGlow}"
+                  ToolTipService.ToolTip="A few minutes, starting with one dim key. It shows whether your keyboard can take live colors from AuraWave." />
+          <Button x:Name="CheckKeys" Content="Check Ins and End (10 seconds)" HorizontalAlignment="Center" Click="OnOpenKeyCheck" BorderBrush="{StaticResource AccentGlow}" Visibility="Collapsed"
+                  ToolTipService.ToolTip="Two keys light up, dim, one after the other. Press each one." />
+        </StackPanel>
+      </Canvas>
+      <Grid VerticalAlignment="Top" ColumnSpacing="8">
+        <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+      <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="20,4,0,0" Padding="12,6" CornerRadius="14"
               Background="#E616181F" BorderBrush="#40FFFFFF" BorderThickness="1">
         <StackPanel Orientation="Horizontal" Spacing="8">
           <Ellipse x:Name="StatusDot" Width="8" Height="8" VerticalAlignment="Center" />
-          <TextBlock x:Name="StatusText" FontSize="13" AutomationProperties.LiveSetting="Polite" />
+          <TextBlock x:Name="StatusText" FontSize="13" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
         </StackPanel>
       </Border>
-      <Canvas x:Name="LightPicker" Visibility="Collapsed" />
-      <InfoBar x:Name="Toast" IsOpen="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" MaxWidth="560" Margin="20,0,20,4" />
+      <StackPanel x:Name="KeyboardTools" Visibility="Collapsed" Grid.Column="1" Orientation="Horizontal" Spacing="8" Margin="0,2,20,0">
+        <DropDownButton Content="Desk" AutomationProperties.Name="Desk" ToolTipService.ToolTip="Where the keyboard is, and how it works with the laptop">
+          <DropDownButton.Flyout>
+            <Flyout Placement="BottomEdgeAlignedRight">
+              <StackPanel Width="290" Spacing="14" RequestedTheme="Dark">
+                <StackPanel.Resources>
+                  <StaticResource x:Key="RadioButtonOuterEllipseCheckedFill" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="RadioButtonOuterEllipseCheckedFillPointerOver" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="RadioButtonOuterEllipseCheckedFillPressed" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="RadioButtonOuterEllipseCheckedStroke" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="RadioButtonOuterEllipseCheckedStrokePointerOver" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="RadioButtonOuterEllipseCheckedStrokePressed" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="SliderTrackValueFill" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="SliderTrackValueFillPointerOver" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="SliderTrackValueFillPressed" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="SliderThumbBackground" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="SliderThumbBackgroundPointerOver" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="SliderThumbBackgroundPressed" ResourceKey="AccentGlow" />
+                </StackPanel.Resources>
+                <RadioButtons x:Name="DeskPlace" Header="My keyboard is" SelectionChanged="OnDeskChanged">
+                  <x:String>In front of the laptop</x:String>
+                  <x:String>Left of the laptop</x:String>
+                  <x:String>Right of the laptop</x:String>
+                </RadioButtons>
+                <StackPanel Spacing="4">
+                  <RadioButtons x:Name="DeskSync" Header="Together they show" SelectionChanged="OnDeskChanged">
+                    <x:String>One surface</x:String>
+                    <x:String>Matching looks</x:String>
+                    <x:String>Separate looks</x:String>
+                  </RadioButtons>
+                  <TextBlock x:Name="DeskHint" Style="{StaticResource Quiet}" TextWrapping="Wrap" />
+                </StackPanel>
+                <Slider x:Name="DeskBrightness" Header="Real keyboard brightness" Minimum="10" Maximum="100" StepFrequency="5" ValueChanged="OnDeskBrightness" />
+                <Slider x:Name="DeskRate" Minimum="5" Maximum="24" StepFrequency="1" ValueChanged="OnDeskRate" />
+              </StackPanel>
+            </Flyout>
+          </DropDownButton.Flyout>
+        </DropDownButton>
+        <DropDownButton x:Name="TypingButton" Content="Typing" AutomationProperties.Name="Typing effects">
+          <DropDownButton.Flyout>
+            <Flyout Placement="BottomEdgeAlignedRight">
+              <StackPanel Width="290" Spacing="10" RequestedTheme="Dark">
+                <StackPanel.Resources>
+                  <StaticResource x:Key="RadioButtonOuterEllipseCheckedFill" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="RadioButtonOuterEllipseCheckedFillPointerOver" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="RadioButtonOuterEllipseCheckedFillPressed" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="RadioButtonOuterEllipseCheckedStroke" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="RadioButtonOuterEllipseCheckedStrokePointerOver" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="RadioButtonOuterEllipseCheckedStrokePressed" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="SliderTrackValueFill" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="SliderTrackValueFillPointerOver" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="SliderTrackValueFillPressed" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="SliderThumbBackground" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="SliderThumbBackgroundPointerOver" ResourceKey="AccentGlow" />
+                  <StaticResource x:Key="SliderThumbBackgroundPressed" ResourceKey="AccentGlow" />
+                </StackPanel.Resources>
+                <RadioButtons x:Name="TypingChoice" Header="When I press a key" SelectionChanged="OnTypingChanged">
+                  <x:String>Nothing</x:String>
+                  <x:String>Ripple</x:String>
+                  <x:String>Sparks</x:String>
+                  <x:String>Heat trail</x:String>
+                </RadioButtons>
+                <TextBlock Style="{StaticResource Quiet}" TextWrapping="Wrap" Text="Works in every app while it's on. AuraWave uses only where a key is, forgets it within seconds, and never saves or sends it. Anyone who can see your lights could tell which keys you press, so switch it off for passwords. It is off again each time AuraWave starts." />
+              </StackPanel>
+            </Flyout>
+          </DropDownButton.Flyout>
+        </DropDownButton>
+        <Button x:Name="OpenKeyboardTest" Content="Keyboard test" Click="OnOpenKeyboardTest" ToolTipService.ToolTip="Try live colors on the real keyboard, one dim key first" />
+      </StackPanel>
+      </Grid>
+      <InfoBar x:Name="Toast" IsOpen="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" MaxWidth="560" Margin="20,0,20,4">
+        <InfoBar.Resources>
+          <SolidColorBrush x:Key="InfoBarInformationalSeverityBackgroundBrush" Color="#FF1C1F28" />
+          <StaticResource x:Key="InfoBarInformationalSeverityIconBackground" ResourceKey="AccentGlow" />
+        </InfoBar.Resources>
+      </InfoBar>
     </Grid>
 
     <ScrollViewer Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto">
@@ -132,6 +220,16 @@
           <TextBlock x:Name="BackgroundText" Style="{StaticResource Quiet}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
           <HyperlinkButton x:Name="OpenSettings" Content="Open lighting settings" Click="OnOpenSettings" Padding="0,4" Foreground="{StaticResource AccentGlow}" />
         </StackPanel>
+        <Grid x:Name="KeyboardSwitch" Visibility="Collapsed" Margin="0,-4,0,2">
+          <TextBlock Text="Light my keyboard" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <ToggleSwitch x:Name="LightMyKeyboard" OnContent="" OffContent="" MinWidth="0" HorizontalAlignment="Right"
+                        AutomationProperties.Name="Light my keyboard" Toggled="OnLightMyKeyboard" />
+        </Grid>
+        <Grid x:Name="ForDevice" Visibility="Collapsed" ColumnSpacing="6" Margin="0,2,0,8">
+          <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition /></Grid.ColumnDefinitions>
+          <ToggleButton x:Name="ForLaptop" Content="Laptop" HorizontalAlignment="Stretch" Click="OnForDevice" AutomationProperties.Name="Choose for the laptop" />
+          <ToggleButton x:Name="ForKeyboard" Grid.Column="1" Content="Keyboard" HorizontalAlignment="Stretch" Click="OnForDevice" AutomationProperties.Name="Choose for the keyboard" />
+        </Grid>
         <StackPanel x:Name="TunePanel" Spacing="6">
         <Grid ColumnSpacing="4">
           <Grid.ColumnDefinitions>
@@ -206,6 +304,30 @@
           <Slider x:Name="LayerSize" Header="Size" Minimum="0.2" Maximum="4" StepFrequency="0.1" SmallChange="0.1" ValueChanged="OnLayerTuned" />
           <Slider x:Name="LayerBrightness" Header="Brightness" Minimum="0" Maximum="100" StepFrequency="1" ValueChanged="OnLayerTuned" />
           <Slider x:Name="LayerSoftness" Header="Softness" Minimum="0" Maximum="100" StepFrequency="1" ValueChanged="OnLayerTuned" />
+        </StackPanel>
+
+        <StackPanel x:Name="PaintPanel" Visibility="Collapsed" Spacing="8" Margin="0,10,0,0">
+          <TextBlock Text="Paint your keys" Style="{StaticResource Section}" />
+          <TextBlock Text="Pick a color, then click or drag over the keyboard." Style="{StaticResource Quiet}" TextWrapping="Wrap" />
+          <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="44" /><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+            <Button x:Name="BrushButton" Padding="0" Width="44" Height="32" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">
+              <Border x:Name="BrushSwatch" CornerRadius="3" />
+              <Button.Flyout>
+                <Flyout><ColorPicker x:Name="BrushPicker" IsAlphaEnabled="False" IsMoreButtonVisible="False" IsColorChannelTextInputVisible="False" ColorSpectrumShape="Ring" ColorChanged="OnBrushColor" /></Flyout>
+              </Button.Flyout>
+            </Button>
+            <ComboBox x:Name="PaintTool" Grid.Column="1" SelectedIndex="0" HorizontalAlignment="Stretch" AutomationProperties.Name="Paint tool">
+              <x:String>Single keys</x:String>
+              <x:String>Whole rows</x:String>
+              <x:String>Whole columns</x:String>
+              <x:String>Eraser</x:String>
+            </ComboBox>
+            <DropDownButton Grid.Column="2" Content="Group" AutomationProperties.Name="Paint a group of keys">
+              <DropDownButton.Flyout><MenuFlyout x:Name="PaintGroups" /></DropDownButton.Flyout>
+            </DropDownButton>
+          </Grid>
+          <HyperlinkButton Content="Remove all paint" Click="OnClearPaint" Padding="0,2" Foreground="{StaticResource AccentGlow}" />
         </StackPanel>
       </StackPanel>
     </ScrollViewer>
@@ -303,10 +425,42 @@
       <!-- The same height as the two rows of presets, so the laptop doesn't move when switching. -->
       <StackPanel x:Name="MusicPanel" Visibility="Collapsed">
         <GridView x:Name="Styles" SelectionMode="Single" SelectionChanged="OnStyleChanged" SizeChanged="OnStylesSizeChanged"
-                  Margin="-4,0,0,0" AutomationProperties.Name="Music style" ScrollViewer.VerticalScrollMode="Disabled" />
+                  Margin="-4,0,0,0" AutomationProperties.Name="Music style" ScrollViewer.HorizontalScrollMode="Auto" ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                  ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+          <GridView.ItemsPanel>
+            <ItemsPanelTemplate><ItemsStackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+          </GridView.ItemsPanel>
+        </GridView>
         <canvas:CanvasControl x:Name="Spectrum" Height="92" Margin="0,0,8,8" ClearColor="Transparent" Draw="OnDrawSpectrum"
                               AutomationProperties.Name="Music visualizer" />
       </StackPanel>
     </StackPanel>
+
+    <!-- The guided test of the real keyboard covers everything else while it is open. -->
+    <Grid x:Name="TestPanel" Grid.Row="1" Grid.RowSpan="2" Grid.ColumnSpan="2" Background="#FF0C0D12" Visibility="Collapsed" Padding="40,8,40,28" RowSpacing="14" TabFocusNavigation="Cycle">
+      <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="*" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+      <Grid ColumnSpacing="24">
+        <Grid.ColumnDefinitions><ColumnDefinition /><ColumnDefinition Width="Auto" /></Grid.ColumnDefinitions>
+        <StackPanel Spacing="6">
+          <TextBlock x:Name="TestStep" Style="{StaticResource Quiet}" />
+          <TextBlock x:Name="TestTitle" FontSize="30" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive" />
+          <TextBlock x:Name="TestText" FontSize="15" MinHeight="44" TextWrapping="Wrap" MaxWidth="820" HorizontalAlignment="Left" AutomationProperties.LiveSetting="Polite" />
+        </StackPanel>
+        <Button x:Name="TestStop" Grid.Column="1" Content="Stop" FontSize="22" FontWeight="SemiBold" Width="150" Height="72" CornerRadius="10" VerticalAlignment="Top"
+                Background="#FFC42B1C" Foreground="White" Click="OnTestStop" ToolTipService.ToolTip="Gives the keyboard its own lights back right away">
+          <Button.Resources>
+            <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#FFD8402F" />
+            <SolidColorBrush x:Key="ButtonForegroundPointerOver" Color="White" />
+            <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#FFA82417" />
+            <SolidColorBrush x:Key="ButtonForegroundPressed" Color="White" />
+          </Button.Resources>
+        </Button>
+      </Grid>
+      <canvas:CanvasControl x:Name="TestKeys" Grid.Row="1" ClearColor="Transparent" Draw="OnDrawTestKeys" PointerPressed="OnTestKeyClicked" AutomationProperties.Name="Picture of the keyboard" />
+      <StackPanel Grid.Row="2" Spacing="12" HorizontalAlignment="Center">
+        <ProgressBar x:Name="TestProgress" Width="520" Foreground="{StaticResource AccentGlow}" />
+        <StackPanel x:Name="TestButtons" Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center" />
+      </StackPanel>
+    </Grid>
   </Grid>
 </Window>

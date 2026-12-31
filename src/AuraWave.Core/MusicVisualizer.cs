@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace AuraWave.Core;
 
-public enum MusicStyle { Immersive, Fireworks, Orbit, Rise, Spectrum, BassPulse, Flow, Stereo }
+public enum MusicStyle { Immersive, Fireworks, Orbit, Rise, Spectrum, BassPulse, Flow, Stereo, KeyBars, Rain, Shockwave, Waterfall }
 public enum MusicIntensity { Chill, Vibe, Party }
 
 public sealed record MusicSettings
@@ -26,7 +26,7 @@ public sealed record MusicSettings
 /// </summary>
 public sealed class MusicVisualizer
 {
-    private const int Moments = 256;
+    private const int Moments = 256, Notes = 16, Drops = 24, Shocks = 4;
 
     /// <summary>What sets the three intensities apart. Times in seconds.</summary>
     private sealed record Feel(float Floor, float Top, float Punch, float Attack, float Release, float Fall, float Travel, float Drift, float BeatShift, float Curve);
@@ -39,7 +39,17 @@ public sealed class MusicVisualizer
 
     private readonly record struct Moment(double Time, float Bass, float Mid, float High, float Kick, float Hue);
 
-    private readonly Vector2[] _position; // -1 to 1 from the middle of the laptop
+    private readonly record struct Drop(double Time, float X, float Hue, float Strength);
+    private readonly record struct Shock(double Time, float X, float Hue);
+
+    private readonly IReadOnlyList<LampInfo> _lamps;
+    private readonly bool _grid; // a light under every key, so there are rows to draw on
+    private readonly Vector2[] _position; // -1 to 1 from the middle of the picture
+    private readonly Vector2[] _flat;     // from where movements start, the same scale both ways, 1 at the furthest light
+    private readonly float[] _column;     // 0 to 1 from the left to the right of this device
+    private readonly float[] _row;        // 0 at the front keys to 1 at the back keys
+    private readonly float[] _up;         // 0 at the front of the picture to 1 at the back
+    private float _dropWidth;
     private readonly bool[] _isKeyboard;
     private readonly int[] _zone;      // 0 to 3 from left to right for the keyboard, otherwise -1
     private readonly float[] _travel;  // 0 at the middle keys to 1 at the front corners
@@ -49,6 +59,12 @@ public sealed class MusicVisualizer
     private readonly Func<SoundFrame> _sound;
     private readonly float[] _bands = new float[4], _low = [0, 0, 0, 0], _high = [0.3f, 0.3f, 0.3f, 0.3f];
     private readonly Moment[] _past = new Moment[Moments];
+    private readonly float[,] _pastNotes = new float[Moments, Notes];
+    private readonly float[] _notes = new float[Notes], _peaks = new float[Notes], _noteLow = new float[Notes], _noteHigh = new float[Notes];
+    private readonly Drop[] _rain = new Drop[Drops];
+    private readonly Shock[] _shocks = new Shock[Shocks];
+    private int _nextDrop, _nextShock;
+    private float _drizzle;
     private int _now;
     private float _energy, _left, _right, _drive, _build, _kick, _idle = 1, _hue, _hueGoal, _streak, _orbit, _sideHigh = 0.3f, _sideLow;
     private double _time, _kickAt = -10, _dropAt = -10, _mixedAt;
@@ -58,17 +74,19 @@ public sealed class MusicVisualizer
 
     public MusicVisualizer(IReadOnlyList<LampInfo> lamps, Func<SoundFrame> sound)
     {
-        _sound = sound;
+        (_sound, _lamps) = (sound, lamps);
+        _grid = lamps.Count(l => l.Key is not null) > 8;
         float width = Math.Max(lamps.Max(l => l.Position.X), 0.001f), depth = Math.Max(lamps.Max(l => l.Position.Y), 0.001f);
         _position = lamps.Select(l => new Vector2(l.Position.X / width * 2 - 1, l.Position.Y / depth * 2 - 1)).ToArray();
         _isKeyboard = lamps.Select(l => l.Purposes.Contains("Control")).ToArray();
         var keys = lamps.Where(l => l.Purposes.Contains("Control")).OrderBy(l => l.Position.X).Select(l => l.Index).ToList();
         _zone = lamps.Select(l => keys.IndexOf(l.Index) is var k && k < 0 ? -1 : k * 4 / keys.Count).ToArray();
-        var middle = keys.Count == 0 ? Vector2.Zero : new Vector2(keys.Average(k => _position[k].X), keys.Average(k => _position[k].Y));
-        var far = _position.Select(p => Vector2.Distance(p, middle)).ToArray();
-        float near = far.Min(), reach = Math.Max(far.Max() - near, 0.001f);
-        _travel = far.Select(f => (f - near) / reach).ToArray();
-        _around = _position.Select(p => Wrap(MathF.Atan2(p.Y, p.X) / MathF.Tau)).ToArray();
+        float left = lamps.Min(l => l.Position.X), right = Math.Max(lamps.Max(l => l.Position.X), left + 0.001f);
+        _column = lamps.Select(l => (l.Position.X - left) / (right - left)).ToArray();
+        float back = keys.Count == 0 ? 0 : keys.Min(k => lamps[k].Position.Y), front = keys.Count == 0 ? 1 : Math.Max(keys.Max(k => lamps[k].Position.Y), back + 0.001f);
+        _row = lamps.Select(l => Math.Clamp((front - l.Position.Y) / (front - back), 0, 1)).ToArray();
+        (_flat, _travel, _up, _around) = (new Vector2[lamps.Count], new float[lamps.Count], new float[lamps.Count], new float[lamps.Count]);
+        Use(null);
         _spot = new int[lamps.Count];
         var spots = new List<Vector2>();
         for (int i = 0; i < _spot.Length; i++)
@@ -80,6 +98,45 @@ public sealed class MusicVisualizer
         _spark = new float[spots.Count];
         _sparkHue = new float[spots.Count];
         Array.Fill(_past, new Moment(-1000, 0, 0, 0, 0, 0));
+        Array.Fill(_rain, new Drop(-1000, 0, 0, 0));
+        Array.Fill(_shocks, new Shock(-1000, 0, 0));
+        Array.Fill(_noteHigh, 0.3f);
+    }
+
+    /// <summary>Gives the lamps their place in a larger picture, or their own picture with null.</summary>
+    public void Use(Surface? surface)
+    {
+        var at = _lamps.Select(l => new Vector2(l.Position.X, l.Position.Y)).ToArray();
+        float width = Math.Max(at.Max(p => p.X), 0.001f), depth = Math.Max(at.Max(p => p.Y), 0.001f);
+        var keys = Enumerable.Range(0, at.Length).Where(i => _isKeyboard[i]).ToList();
+        _dropWidth = (_grid ? 0.046f : 0.14f) * (surface is null ? 1 : width / surface.Size.X);
+        if (surface is not null)
+        {
+            for (int i = 0; i < at.Length; i++)
+            {
+                var place = surface.Offset + at[i];
+                _position[i] = place / surface.Size * 2 - Vector2.One;
+                _flat[i] = (place - surface.Origin) / surface.Reach;
+                _travel[i] = Math.Min(_flat[i].Length(), 1);
+                _up[i] = (1 - _position[i].Y) / 2;
+            }
+        }
+        else
+        {
+            for (int i = 0; i < at.Length; i++) _position[i] = new(at[i].X / width * 2 - 1, at[i].Y / depth * 2 - 1);
+            var middle = keys.Count == 0 ? Vector2.Zero : new Vector2(keys.Average(k => _position[k].X), keys.Average(k => _position[k].Y));
+            var far = _position.Select(p => Vector2.Distance(p, middle)).ToArray();
+            float near = far.Min(), reach = Math.Max(far.Max() - near, 0.001f);
+            var origin = keys.Count == 0 ? new Vector2(width, depth) / 2 : new Vector2(keys.Average(k => at[k].X), keys.Average(k => at[k].Y));
+            float real = Math.Max(at.Max(p => Vector2.Distance(p, origin)), 0.001f);
+            for (int i = 0; i < at.Length; i++)
+            {
+                _travel[i] = (far[i] - near) / reach;
+                _flat[i] = (at[i] - origin) / real;
+                _up[i] = _grid ? _row[i] : _isKeyboard[i] ? 0.42f + 0.1f * Math.Abs(_position[i].X) : _position[i].Y > 0 ? 0 : 1;
+            }
+        }
+        for (int i = 0; i < at.Length; i++) _around[i] = Wrap(MathF.Atan2(_position[i].Y, _position[i].X) / MathF.Tau);
     }
 
     public MusicSettings Settings { get; set; } = new();
@@ -129,6 +186,14 @@ public sealed class MusicVisualizer
         Stretch(Math.Max(sound.Left, sound.Right), ref _sideLow, ref _sideHigh, dt);
         Ease(ref _left, Within(sound.Left, _sideLow, _sideHigh), attack, release);
         Ease(ref _right, Within(sound.Right, _sideLow, _sideHigh), attack, release);
+        for (int n = 0; n < Notes; n++)
+        {
+            float top = 0;
+            const int each = SoundAnalyzer.SpectrumBars / Notes;
+            for (int k = 0; k < each; k++) top = Math.Max(top, sound.Spectrum[n * each + k]);
+            Ease(ref _notes[n], sound.IsSilent ? 0 : Stretch(top, ref _noteLow[n], ref _noteHigh[n], dt), attack, release);
+            _peaks[n] = Math.Max(_notes[n], _peaks[n] - dt * 0.55f);
+        }
         Ease(ref _energy, sound.Energy, 0.08f, release);
         Ease(ref _drive, sound.Drive, 0.15f, 0.8f);
         Ease(ref _build, sound.Build, 0.2f, 0.15f);
@@ -140,9 +205,17 @@ public sealed class MusicVisualizer
             _kickAt = _time;
             _hueGoal += feel.BeatShift;
             _orbit += 0.05f * feel.Punch;
+            if (Settings.Style == MusicStyle.Rain) { Fall(1); Fall(0.9f); }
+            if (Settings.Style == MusicStyle.Shockwave) _shocks[_nextShock++ % Shocks] = new(_time, (Hash(++_step) - 0.5f) * 0.55f, Wrap(_step * 0.382f));
             if (Settings.Style == MusicStyle.Fireworks) { Launch(1); if (_drive > 0.6f) Launch(1); }
         }
         if (!first && sound.Hits != _hits) Launch(Settings.Style == MusicStyle.Fireworks ? 0.9f : 0.8f);
+        if (Settings.Style == MusicStyle.Rain && !sound.IsSilent)
+        {
+            if (!first && sound.Hits != _hits) Fall(0.85f);
+            _drizzle += dt * (1 + 9 * _energy * _drive);
+            if (_drizzle >= 1) { _drizzle = 0; Fall(0.45f + 0.35f * _energy); }
+        }
         if (!first && sound.Drops != _drops) { _dropAt = _time; _hueGoal += 0.34f; }
         if (!first && sound.Sections != _sections) _hueGoal += 0.2f;
         if (!first && (sound.Drops != _drops || sound.Sections != _sections) && _time - _mixedAt > 6 || _time - _mixedAt > 24) NextMix();
@@ -160,6 +233,7 @@ public sealed class MusicVisualizer
         for (int s = 0; s < _spark.Length; s++) _spark[s] *= MathF.Exp(-dt / (feel.Fall * slow * 2));
 
         _now = (_now + 1) % Moments;
+        for (int n = 0; n < Notes; n++) _pastNotes[_now, n] = Any(_notes[n], _kick * MathF.Exp(-n / 3f)); // drums come through at once, on the bass side
         _past[_now] = new(_time, _bands[0], _bands[1], (_bands[2] + _bands[3]) / 2, _kick, _hue);
 
         void Ease(ref float value, float target, float up, float down)
@@ -182,6 +256,17 @@ public sealed class MusicVisualizer
 
     private static float Within(float value, float low, float high) =>
         0.3f * value + 0.7f * Math.Clamp((value - low) / Math.Max(high - low, 0.2f), 0, 1);
+
+    /// <summary>Lets one drop of light fall from the back, in a random column.</summary>
+    private void Fall(float strength) => _rain[_nextDrop++ % Drops] = new(_time, Hash(++_step), Wrap(_step * 0.382f) * 0.6f, strength * MathF.Pow(Feels[(int)Settings.Intensity].Punch, 0.3f));
+
+    /// <summary>How loud the sounds at one column are, from bass on the left to treble on the right.</summary>
+    private float Note(int moment, float column)
+    {
+        float x = column * (Notes - 1);
+        int n = Math.Min((int)x, Notes - 2);
+        return float.Lerp(_pastNotes[moment, n], _pastNotes[moment, n + 1], x - n);
+    }
 
     /// <summary>Lights up one spot, never the same twice in a row.</summary>
     private void Launch(float strength)
@@ -212,6 +297,16 @@ public sealed class MusicVisualizer
     {
         if (!Mixes) return CurrentPalette.SampleLab(position);
         return _mixing >= 1 ? _mix.SampleLab(position) : ColorMath.MixLab(_mixFrom.SampleLab(position), _mix.SampleLab(position), _mixing);
+    }
+
+    private int MomentAgo(double seconds)
+    {
+        for (int i = 0; i < Moments - 1; i++)
+        {
+            int m = (_now - i + Moments) % Moments;
+            if (_past[m].Time <= _time - seconds) return m;
+        }
+        return _now;
     }
 
     /// <summary>Where a lamp is on the surface decides which moment it shows: the further out, the longer ago.</summary>
@@ -264,7 +359,7 @@ public sealed class MusicVisualizer
             case MusicStyle.Rise:
             {
                 // A tide: from the front edge, over the keys, to the back.
-                float up = _isKeyboard[i] ? 0.42f + 0.1f * Math.Abs(at.X) : at.Y > 0 ? 0 : 1;
+                float up = _up[i];
                 float tide = 1.25f * Any(_kick * 0.6f, (0.35f * _drive + 0.55f * _energy * _bands[0] + 0.7f * _build));
                 float wet = Smooth((tide - up) / 0.35f + 0.55f);
                 return (Color(_hue + up * 0.45f + 0.06f * at.X), wet * (0.5f + 0.5f * Any(_bands[1], _kick)) * (0.5f + 0.5f * _drive));
@@ -281,6 +376,52 @@ public sealed class MusicVisualizer
                 float along = at.X * 0.5f + at.Y * 0.18f;
                 float crest = 0.5f + 0.5f * MathF.Sin(MathF.Tau * (along * 0.8f - _streak * 1.5f));
                 return (Color(_hue + along * 0.7f - _streak), (0.2f + 0.8f * crest) * Any(0.9f * _energy, _kick * 0.6f) * (0.35f + 0.65f * _drive));
+            }
+            case MusicStyle.KeyBars:
+            {
+                // A bar for each column of keys, bass on the left. Beats run on to the laptop's edge.
+                if (!_isKeyboard[i]) return (Color(_hue + 0.35f * _column[i]), Any(then.Kick, 0.5f * then.Bass) * body);
+                float loud = Note(_now, _column[i]) * (0.4f + 0.6f * _drive), hue = _hue + 0.4f * _column[i];
+                if (!_grid) return (Color(hue), loud);
+                // The front row follows softly even when a sound is faint, so a bar never looks cut off.
+                float lit = Smooth((loud * 1.2f - _row[i]) / 0.24f + 0.35f) * (0.75f + 0.25f * loud);
+                float x = _column[i] * (Notes - 1);
+                float peak = _peaks[(int)MathF.Round(x)] * (0.4f + 0.6f * _drive) * 1.05f - _row[i];
+                float cap = peak > 0.08f ? 0.55f * MathF.Exp(-peak * peak / 0.012f) : 0;
+                return (Color(hue + 0.38f * _row[i]), Math.Max(lit, cap));
+            }
+            case MusicStyle.Rain:
+            {
+                // Every sound is a drop that falls towards you, leaving a trail. Beats light up the clouds they fall from.
+                float level = 0, hue = 0;
+                foreach (var d in _rain)
+                {
+                    float beside = ((at.X + 1) / 2 - d.X) / _dropWidth;
+                    if (beside is > 3 or < -3) continue;
+                    float now = d.Strength * Pulse(_time - d.Time - (1 - _up[i]) * 1.5, 0.2f, 0.12f + feel.Fall) * MathF.Exp(-beside * beside);
+                    if (now > level) (level, hue) = (now, d.Hue);
+                }
+                return (ColorMath.MixLab(Color(_hue), Color(_hue + hue), Math.Clamp(level * 3, 0, 1)), Any(level * (0.75f + 0.25f * _drive), (0.15f + 0.6f * _up[i] * _up[i]) * _kick * (0.3f + 0.7f * _drive)));
+            }
+            case MusicStyle.Shockwave:
+            {
+                // Every beat sends a ring of light out over the keys and on to everything else.
+                float level = 0, hue = 0;
+                foreach (var s in _shocks)
+                {
+                    float away = Vector2.Distance(_flat[i], new(s.X, 0));
+                    float now = Pulse(_time - s.Time - Math.Max(away - 0.12f, 0) * 1.1, 0.14f, 0.2f) * (1 - 0.15f * Math.Min(away, 1)) * feel.Punch;
+                    if (now > level) (level, hue) = (now, s.Hue);
+                }
+                float murmur = 0.35f * _bands[1] * (0.5f + 0.5f * MathF.Sin(at.X * 3 + (float)(_time % 1000)));
+                return (ColorMath.MixLab(Color(_hue), Color(_hue + hue), Math.Clamp(level * 3, 0, 1)), Any(level, murmur) * body);
+            }
+            case MusicStyle.Waterfall:
+            {
+                // The sound of now is at the front; what was just heard moves away towards the back.
+                int when = MomentAgo(_up[i] * 1.5);
+                float loud = Note(when, _column[i]);
+                return (Color(_past[when].Hue + 0.35f * _column[i] + 0.25f * loud), (1.6f * loud - 0.1f) * (1 - 0.15f * _up[i]) * body);
             }
             default:
             {

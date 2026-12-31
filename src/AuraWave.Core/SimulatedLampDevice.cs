@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace AuraWave.Core;
 
-/// <summary>A stand-in for the G615JHR, with the lamp positions and purposes the real one reports.</summary>
+/// <summary>A device that only exists in memory: the G615JHR, with the lamp positions and purposes the real one reports, or a keyboard.</summary>
 public sealed class SimulatedLampDevice : ILampDevice
 {
     private static readonly (int X, int Y, int Z, string Purposes)[] Layout =
@@ -21,16 +21,26 @@ public sealed class SimulatedLampDevice : ILampDevice
 
     /// <param name="keepHistory">Tests keep every frame; a long-running app should not.</param>
     public SimulatedLampDevice(TimeSpan? minUpdateInterval = null, TimeProvider? time = null, bool keepHistory = true)
+        : this("Simulated 16-lamp laptop", Layout.Select((l, i) => new LampInfo(i, new Vector3(l.X, l.Y, l.Z) / 1000, l.Purposes)).ToArray(),
+            minUpdateInterval ?? TimeSpan.FromMilliseconds(10), time, keepHistory)
+    { }
+
+    private SimulatedLampDevice(string name, IReadOnlyList<LampInfo> lamps, TimeSpan minUpdateInterval, TimeProvider? time, bool keepHistory)
     {
+        Name = name;
         _time = time ?? TimeProvider.System;
         _start = _time.GetTimestamp();
         _keepHistory = keepHistory;
-        MinUpdateInterval = minUpdateInterval ?? TimeSpan.FromMilliseconds(10);
-        Lamps = Layout.Select((l, i) => new LampInfo(i, new Vector3(l.X, l.Y, l.Z) / 1000, l.Purposes)).ToArray();
+        MinUpdateInterval = minUpdateInterval;
+        Lamps = lamps;
         Current = new RgbColor[Lamps.Count];
     }
 
-    public string Name => "Simulated 16-lamp laptop";
+    /// <summary>A keyboard with a lamp under every key. It takes 20 updates a second unless told otherwise.</summary>
+    public static SimulatedLampDevice Keyboard(KeyboardLayout layout, TimeSpan? minUpdateInterval = null, TimeProvider? time = null, bool keepHistory = true) =>
+        new("Simulated " + layout.Name, layout.ToLamps(), minUpdateInterval ?? TimeSpan.FromMilliseconds(50), time, keepHistory);
+
+    public string Name { get; }
     public IReadOnlyList<LampInfo> Lamps { get; }
     public TimeSpan MinUpdateInterval { get; }
     public event EventHandler? AvailabilityChanged;

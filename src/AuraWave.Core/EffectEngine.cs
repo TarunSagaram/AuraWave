@@ -10,14 +10,20 @@ public sealed class EffectEngine
 {
     private readonly Vector2[] _position; // 0 to 1, left to right and back to front
     private readonly bool[] _isKeyboard;
+    private readonly int[] _layerLamp; // the lamp number that layers know this lamp by
     private readonly float[][] _neighbours;
+    private readonly string?[] _key;
 
-    public EffectEngine(IReadOnlyList<LampInfo> lamps)
+    /// <param name="surface">The part of a larger picture these lamps show. Without it they show all of it.</param>
+    public EffectEngine(IReadOnlyList<LampInfo> lamps, Surface? surface = null)
     {
         float width = Math.Max(lamps.Max(l => l.Position.X), 0.001f);
         float depth = Math.Max(lamps.Max(l => l.Position.Y), 0.001f);
-        _position = lamps.Select(l => new Vector2(l.Position.X / width, l.Position.Y / depth)).ToArray();
+        _position = lamps.Select(l => surface is null ? new Vector2(l.Position.X / width, l.Position.Y / depth)
+            : (surface.Offset + new Vector2(l.Position.X, l.Position.Y)) / surface.Size).ToArray();
+        _key = lamps.Select(l => l.Key).ToArray();
         _isKeyboard = lamps.Select(l => l.Purposes.Contains("Control")).ToArray();
+        _layerLamp = lamps.Select(l => l.Follows ?? l.Index).ToArray();
         _neighbours = _position.Select(a =>
         {
             var weights = _position.Select(b => MathF.Exp(-Vector2.DistanceSquared(a, b) / 0.12f)).ToArray();
@@ -44,7 +50,7 @@ public sealed class EffectEngine
             for (int i = 0; i < LampCount; i++)
             {
                 (light[i], cover[i]) = (Vector3.Zero, 0);
-                if (!layer.Covers(i, _isKeyboard[i])) continue;
+                if (!layer.Covers(_layerLamp[i], _isKeyboard[i])) continue;
                 var (hue, level) = Evaluate(layer, _position[i], phase);
                 cover[i] = (dims ? 1 - level : level) * layer.Opacity;
                 if (!dims) light[i] = palette.Sample(hue) * (brightness * cover[i]);
@@ -67,6 +73,12 @@ public sealed class EffectEngine
         }
         for (int i = 0; i < LampCount; i++)
         {
+            // A painted key keeps exactly its color, whatever plays around it.
+            if (_key[i] is { } key && profile.KeyColors?.TryGetValue(key, out var painted) == true)
+            {
+                output[i] = ColorMath.FromLinear(ColorMath.ToLinear(painted), profile.Brightness);
+                continue;
+            }
             var soft = Vector3.Zero;
             for (int j = 0; j < LampCount; j++) soft += mixed[j] * _neighbours[i][j];
             output[i] = ColorMath.FromLinear(Vector3.Lerp(mixed[i], soft, profile.Softness), profile.Brightness);

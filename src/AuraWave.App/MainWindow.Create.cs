@@ -83,10 +83,18 @@ public sealed partial class MainWindow
 
     private void PlaceLights()
     {
-        var area = new Rect(0, 0, StageArea.ActualWidth, StageArea.ActualHeight);
+        var (body, keyboard) = PlaceOnStage(new Rect(0, 0, StageArea.ActualWidth, StageArea.ActualHeight));
+        if (keyboard.Width > 0)
+        {
+            Canvas.SetLeft(PaintArea, keyboard.X);
+            Canvas.SetTop(PaintArea, keyboard.Y);
+            (PaintArea.Width, PaintArea.Height) = (keyboard.Width, keyboard.Height);
+            Canvas.SetLeft(KeyboardNote, Math.Clamp(keyboard.X + keyboard.Width / 2 - KeyboardNote.Width / 2, 0, Math.Max(0, StageArea.ActualWidth - KeyboardNote.Width)));
+            Canvas.SetTop(KeyboardNote, keyboard.Bottom + 8);
+        }
         foreach (var lamp in _device.Lamps)
         {
-            var (toggle, spot) = (_lightToggles[lamp.Index], LaptopRenderer.Spot(area, lamp));
+            var (toggle, spot) = (_lightToggles[lamp.Index], LaptopRenderer.Spot(body, lamp));
             toggle.Visibility = spot.IsEmpty ? Visibility.Collapsed : Visibility.Visible;
             if (spot.IsEmpty) continue;
             Canvas.SetLeft(toggle, spot.X);

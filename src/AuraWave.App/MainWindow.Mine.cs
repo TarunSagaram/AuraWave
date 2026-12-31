@@ -90,7 +90,7 @@ public sealed partial class MainWindow
     {
         if (_selected is { } old)
         {
-            var updated = old.Music is { } m ? old with { Music = m with { Settings = _music.Settings } } : old with { Preset = _player.Profile };
+            var updated = old.Music is { } m ? old with { Music = m with { Settings = _player.MusicSettings } } : old with { Preset = _player.Profile };
             if (!TrySave(updated)) return;
             RefreshMine(updated.Id);
             ShowToast($"Saved your changes to \u201C{updated.Name}\u201D.", undo: () => { if (TrySave(old)) { RefreshMine(old.Id); if (_selected?.Id == old.Id) ShowMine(old); } });
@@ -99,7 +99,7 @@ public sealed partial class MainWindow
         string suggestion = _library.FreeName(_playingMusic ? "My " + PresetName.Text : "My " + _player.Profile.Name);
         if (await AskName("Save to My presets", suggestion) is not { } name) return;
         var file = _playingMusic
-            ? new UserFile { Music = new(name, _music.Settings) }
+            ? new UserFile { Music = new(name, _player.MusicSettings) }
             : new UserFile { Preset = _player.Profile with { Name = name, Collection = "Mine", Description = "" } };
         if (!TrySave(file)) return;
         RefreshMine(file.Id);

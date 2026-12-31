@@ -1,7 +1,7 @@
 namespace AuraWave.App;
 
 /// <summary>
-/// A plain-text record of when Windows gave or took the lights, in Documents\AuraWave\lights-log.txt.
+/// A plain-text record of when Windows gave or took the lights and when a keyboard was lit, in the app's Documents folder.
 /// It never names other apps. Logging problems are ignored: they must not disturb the lights.
 /// </summary>
 internal sealed class LightsLog(bool fake)
@@ -10,7 +10,7 @@ internal sealed class LightsLog(bool fake)
     private readonly Lock _lock = new();
 
     private readonly string _path = Path.Combine(
-        fake ? Path.Combine(Path.GetTempPath(), "AuraWave-simulated") : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "AuraWave"),
+        AppId.DataFolder(fake),
         "lights-log.txt");
 
     public void Write(string text)

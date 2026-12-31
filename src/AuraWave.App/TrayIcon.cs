@@ -6,13 +6,13 @@ namespace AuraWave.App;
 internal sealed class TrayIcon : IDisposable
 {
     private const uint TrayMessage = 0x8001, Command = 0x0111, LeftUp = 0x0202, RightUp = 0x0205;
-    private const int ShowId = 1, LightsOffId = 2, QuitId = 3, MusicId = 4;
+    private const int ShowId = 1, LightsOffId = 2, QuitId = 3, MusicId = 4, KeyboardOffId = 5;
 
     private readonly nint _window, _icon;
     private readonly uint _taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private readonly Func<bool> _lightsOn, _musicOn;
     private readonly SubclassProc _proc; // kept so it isn't collected while Windows can call it
-    private string _tip = "AuraWave";
+    private string _tip = AppId.Name;
 
     public TrayIcon(nint window, string iconFile, Func<bool> lightsOn, Func<bool> musicOn)
     {
@@ -22,7 +22,10 @@ internal sealed class TrayIcon : IDisposable
         Add();
     }
 
-    public event Action? ShowWindow, LightsOff, ToggleMusic, Quit;
+    public event Action? ShowWindow, LightsOff, KeyboardOff, ToggleMusic, Quit;
+
+    /// <summary>Whether the real keyboard is lit, so the menu offers to turn it off.</summary>
+    public bool KeyboardOn { get; set; }
 
     public void SetTip(string text)
     {
@@ -63,9 +66,10 @@ internal sealed class TrayIcon : IDisposable
     private void ShowMenu()
     {
         nint menu = CreatePopupMenu();
-        AppendMenu(menu, 0, ShowId, "Show AuraWave");
+        AppendMenu(menu, 0, ShowId, "Show " + AppId.Name);
         AppendMenu(menu, _musicOn() ? 8u : 0u, MusicId, "Music Vibe"); // 8: with a check mark
         AppendMenu(menu, _lightsOn() ? 0u : 1u, LightsOffId, "Turn off \"Control my lights\"");
+        if (KeyboardOn) AppendMenu(menu, 0, KeyboardOffId, "Turn off \"Light my keyboard\"");
         AppendMenu(menu, 0x800, 0, null);
         AppendMenu(menu, 0, QuitId, "Quit");
         GetCursorPos(out var at);
@@ -78,6 +82,7 @@ internal sealed class TrayIcon : IDisposable
     {
         if (id == ShowId) ShowWindow?.Invoke();
         else if (id == LightsOffId) LightsOff?.Invoke();
+        else if (id == KeyboardOffId) KeyboardOff?.Invoke();
         else if (id == MusicId) ToggleMusic?.Invoke();
         else if (id == QuitId) Quit?.Invoke();
     }

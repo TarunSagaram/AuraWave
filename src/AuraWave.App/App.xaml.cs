@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using AuraWave.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.Windows.AppLifecycle;
 
@@ -8,7 +9,14 @@ public partial class App : Application
 {
     private MainWindow? _window;
 
-    public App() => InitializeComponent();
+    public App()
+    {
+        InitializeComponent();
+        // However the app ends, the keyboard gets its own lights back first.
+        UnhandledException += (_, _) => KreoKeyboard.StopAll();
+        AppDomain.CurrentDomain.UnhandledException += (_, _) => KreoKeyboard.StopAll();
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => KreoKeyboard.StopAll();
+    }
 
     /// <summary>For trying the window without touching any light: --fake-lights, or --fake-lights=kept to act as if ranked first.</summary>
     internal static FakeLights Fake { get; } =
@@ -18,8 +26,8 @@ public partial class App : Application
 
     protected override async void OnLaunched(LaunchActivatedEventArgs args)
     {
-        // Opening AuraWave again shows the copy already running next to the clock.
-        var main = AppInstance.FindOrRegisterForKey(Fake == FakeLights.None ? "AuraWave" : "AuraWave-fake");
+        // Opening the app again shows the copy already running next to the clock.
+        var main = AppInstance.FindOrRegisterForKey(Fake == FakeLights.None ? AppId.Name : AppId.Name + "-fake");
         if (!main.IsCurrent)
         {
             AllowSetForegroundWindow(main.ProcessId);

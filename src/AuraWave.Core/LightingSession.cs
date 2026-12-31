@@ -32,6 +32,9 @@ public sealed class LightingSession : IDisposable
     public bool InControl => _device.IsAvailable
         && _availableSince is { } since && _time.GetElapsedTime(since) >= SettleTime;
 
+    /// <summary>True if the last <see cref="Tick"/> took a new step, even one without a visible change.</summary>
+    public bool Stepped { get; private set; }
+
     public bool IsSettled => _limiter.IsSettled;
 
     public void SetTarget(int lamp, RgbColor color) => _limiter.SetTarget(lamp, color);
@@ -40,6 +43,7 @@ public sealed class LightingSession : IDisposable
     /// <summary>Returns true if a frame was sent.</summary>
     public bool Tick()
     {
+        Stepped = false;
         if (_availabilityFlipped)
         {
             _availabilityFlipped = false;
@@ -54,6 +58,7 @@ public sealed class LightingSession : IDisposable
         }
         _availableSince ??= _time.GetTimestamp();
         if (!InControl || _limiter.NextFrame() is not { } frame) return false;
+        Stepped = true;
 
         // A steady color doesn't need constant traffic: repeat it once per RefreshInterval.
         if (_lastSent is not null && frame.Colors.SequenceEqual(_lastSent)

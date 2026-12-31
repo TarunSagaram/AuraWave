@@ -95,7 +95,7 @@ public sealed partial class MainWindow
     private void OnSurprise(object sender, RoutedEventArgs e)
     {
         _layer = 0;
-        ChangeLook(Surprise.Make(_random) with { Brightness = _edit.Current.Brightness });
+        ChangeLook(Surprise.Make(_random) with { Brightness = _edit.Current.Brightness, KeyColors = _edit.Current.KeyColors });
     }
 
     private void OnSimpleTuned(object sender, RangeBaseValueChangedEventArgs e)

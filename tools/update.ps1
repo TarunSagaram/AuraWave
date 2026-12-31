@@ -19,6 +19,13 @@ if (Get-Running) {
     while (Get-Running) { Start-Sleep -Milliseconds 500 }
     Start-Sleep 1
 }
+# Keep the version that is being replaced, for go-back.cmd.
+$before = Join-Path $env:LOCALAPPDATA 'AuraWave\App-previous'
+function Get-Version($folder) { if (Test-Path "$folder\AppxManifest.xml") { ([xml](Get-Content "$folder\AppxManifest.xml")).Package.Identity.Version } }
+if ((Get-Version $app) -and (Get-Version $app) -ne (Get-Version $new)) {
+    & robocopy $app $before /MIR /NJH /NJS /NP /NFL /NDL | Out-Null
+    if ($LASTEXITCODE -ge 8) { throw 'The installed version could not be kept for going back, so nothing was changed.' }
+}
 & robocopy $new $app /MIR /NJH /NJS /NP /NFL /NDL | Out-Null
 if ($LASTEXITCODE -ge 8) { throw 'Some files could not be replaced. Quit AuraWave and run this again.' }
 $global:LASTEXITCODE = 0

@@ -22,6 +22,10 @@ public sealed partial class MainWindow : Window
     private static readonly (MusicStyle Style, string Name, string Description)[] MusicStyles =
     [
         (MusicStyle.Immersive, "Immersive", "Bass rolls from the keys out to the light bar, voices drift, drums sparkle"),
+        (MusicStyle.KeyBars, "Key Bars", "Bars rise up the rows of keys, bass on the left, treble on the right"),
+        (MusicStyle.Rain, "Rain", "Every sound is a drop that falls towards you"),
+        (MusicStyle.Shockwave, "Shockwave", "Each beat sends a ring of light out over the keys and onto the laptop"),
+        (MusicStyle.Waterfall, "Waterfall", "You see what you hear at the front, then it flows away to the back"),
         (MusicStyle.Fireworks, "Fireworks", "Every drum bursts somewhere else on a dark sky"),
         (MusicStyle.Orbit, "Orbit", "Two lights chase each other round your laptop"),
         (MusicStyle.Rise, "Rise", "Light floods up from the front as the song gets fuller"),
@@ -32,7 +36,8 @@ public sealed partial class MainWindow : Window
     ];
 
     private readonly SimulatedLampDevice _device = new(keepHistory: false);
-    private readonly EffectPlayer _player;
+    private SimulatedLampDevice _keyboard = SimulatedLampDevice.Keyboard(KeyboardLayout.Compact75, keepHistory: false);
+    private readonly SyncedPlayer _player;
     private readonly RealLights _lights;
     private readonly DispatcherQueueTimer _timer;
     private readonly TrayIcon _tray;
@@ -40,14 +45,11 @@ public sealed partial class MainWindow : Window
     private readonly List<CanvasControl> _cards = [];
     private readonly List<CanvasControl> _styleCards = [];
     private readonly LaptopRenderer _laptop = new();
-    private readonly UserLibrary _library = new(Path.Combine(App.Fake == FakeLights.None
-        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "AuraWave")
-        : Path.Combine(Path.GetTempPath(), "AuraWave-simulated"), "My presets"));
+    private readonly UserLibrary _library = new(Path.Combine(AppId.DataFolder(App.Fake != FakeLights.None), "My presets"));
     private Profile _lastBuiltIn = Presets.All[0]; // with the user's tuning
     private readonly SpectrumRenderer _spectrum = new();
     private readonly SoundCapture _sound = new();
     private readonly SongCover _cover = new();
-    private readonly MusicVisualizer _music;
     private readonly SolidColorBrush _accent;
     private readonly bool _animate = new UISettings().AnimationsEnabled; // Windows' reduced-motion setting
     private readonly long _start = TimeProvider.System.GetTimestamp();
@@ -63,17 +65,18 @@ public sealed partial class MainWindow : Window
         AppWindow.TitleBar.PreferredTheme = TitleBarTheme.Dark;
         _accent = (SolidColorBrush)Root.Resources["AccentGlow"];
         _previewEngine = new EffectEngine(_device.Lamps);
-        _player = new EffectPlayer(_device, Presets.All[0]);
+        _player = new SyncedPlayer([_device, _keyboard], Presets.All[0], () => _sound.Latest);
 
         VersionText.Text = typeof(App).Assembly.GetName().Version?.ToString(3);
         SetUpPalettes();
         foreach (var preset in Presets.All) Gallery.Items.Add(MakeCard(preset));
         Gallery.SelectedIndex = 0;
-        _music = new MusicVisualizer(_device.Lamps, () => _sound.Latest);
         foreach (var (style, name, description) in MusicStyles) Styles.Items.Add(MakeStyleCard(style, name, description));
         Styles.SelectedIndex = 0;
         SetUpCreate();
         RefreshMine();
+        _keyboardLights = new KeyboardLights(OpenKeyboard);
+        SetUpDesk();
         if (_library.Skipped > 0) ShowToast($"{_library.Skipped} saved item(s) couldn't be read. The files are still in your My presets folder.", InfoBarSeverity.Warning);
 
         Root.Loaded += (_, _) =>
@@ -91,6 +94,7 @@ public sealed partial class MainWindow : Window
         _tray.ToggleMusic += () => Modes.SelectedItem = _playingMusic ? PresetsMode : MusicMode;
         _tray.ShowWindow += BringToFront;
         _tray.LightsOff += () => ControlLights.IsOn = false;
+        _tray.KeyboardOff += () => LightMyKeyboard.IsOn = false;
         _tray.Quit += Quit;
         AppWindow.Closing += OnClosing;
         ShowStatus();
@@ -103,29 +107,38 @@ public sealed partial class MainWindow : Window
             // Asked each time: the Activated event is wrong when the app starts behind another window.
             _lights.WindowInFront = GetForegroundWindow() == window;
             bool visible = AppWindow.IsVisible && AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+            bool needed = visible || ControlLights.IsOn || LightMyKeyboard.IsOn;
             // Listen only while there is something to show it on.
-            if (_playingMusic && (visible || ControlLights.IsOn)) _sound.Start();
+            if (_player.AnyMusic && needed) _sound.Start();
             else _sound.Stop();
-            if (_playingMusic && _music.Settings.Palette == Palette.AlbumArt && (visible || ControlLights.IsOn))
+            if (_player.PlayingMusic.Any(m => m.Palette == Palette.AlbumArt) && needed)
             {
                 _cover.Check();
-                if (_music.Cover != _cover.Colors)
+                if (_player.Cover != _cover.Colors)
                 {
-                    _music.Cover = _cover.Colors;
-                    if (Modes.SelectedItem == MusicMode) ShowPalette(Palette.AlbumArt, _cover.Colors ?? Palette.Find(Palette.AlbumArt));
+                    _player.Cover = _cover.Colors;
+                    if (Modes.SelectedItem == MusicMode && _player.MusicSettings.Palette == Palette.AlbumArt) ShowPalette(Palette.AlbumArt, _cover.Colors ?? Palette.Find(Palette.AlbumArt));
                 }
             }
-            if (visible || ControlLights.IsOn)
+            if (needed)
             {
                 _player.Tick();
-                _lights.Tick(_player.Requested);
+                _lights.Tick(_player.Requested());
+                TickKeyboardLights();
             }
+            TickKeyboardTest(visible);
+            FollowPlug(visible);
+            ListenToKeys(needed);
             if (visible) Redraw();
             ShowStatus();
         };
         _timer.Start();
         Closed += (_, _) =>
         {
+            StopKeyboardTest();
+            StopKeyboardLights();
+            _keyPlaces?.Dispose();
+            _watcher.Dispose();
             KeepDraft();
             _timer.Stop();
             _sound.Dispose();
@@ -133,6 +146,7 @@ public sealed partial class MainWindow : Window
             _lights.TurnOff();
             _player.Dispose();
             _device.Dispose();
+            _keyboard.Dispose();
         };
     }
 
@@ -176,13 +190,13 @@ public sealed partial class MainWindow : Window
     /// <summary>Closing only needs a question while the lights are in use. Otherwise there is nothing to keep running.</summary>
     private async void OnClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
-        if (_quitting || !ControlLights.IsOn) return;
+        if (_quitting || !ControlLights.IsOn && !LightMyKeyboard.IsOn) return;
         args.Cancel = true;
         if (_asking) return;
         var dialog = new ContentDialog
         {
             Title = "Keep your lighting running?",
-            Content = "AuraWave can keep running next to the clock. Quitting gives your lights back to Windows and Armoury Crate.",
+            Content = "AuraWave can keep running next to the clock. Quitting gives your lights back" + (LightMyKeyboard.IsOn ? "." : " to Windows and Armoury Crate."),
             PrimaryButtonText = "Keep running",
             SecondaryButtonText = "Quit",
         };
@@ -223,6 +237,7 @@ public sealed partial class MainWindow : Window
     {
         var (text, color) = _lights.State switch
         {
+            LightState.Off when _keyboardLights.State == KeyboardLightState.On => ("Lighting your keyboard. The laptop's lights don't change.", Color.FromArgb(255, 80, 230, 140)),
             LightState.Off => ("Simulation: your real lights don't change", Color.FromArgb(255, 160, 166, 180)),
             LightState.Connecting => ("Connecting to your lights", Color.FromArgb(255, 255, 200, 90)),
             LightState.InControl => ("Controlling your lights", Color.FromArgb(255, 80, 230, 140)),
@@ -233,7 +248,7 @@ public sealed partial class MainWindow : Window
         };
         ShowBackground();
         if (StatusText.Text == text) return;
-        _tray.SetTip("AuraWave: " + text);
+        _tray.SetTip(AppId.Name + ": " + text);
         StatusText.Text = text;
         StatusDot.Fill = new SolidColorBrush(color);
     }
@@ -255,9 +270,43 @@ public sealed partial class MainWindow : Window
         OpenSettings.Visibility = _lights.Background == BackgroundAccess.Keeps ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void OnDrawStage(CanvasControl sender, CanvasDrawEventArgs args) =>
-        _laptop.Draw(sender, args.DrawingSession,
-            StageArea.TransformToVisual(Stage).TransformBounds(new Rect(0, 0, StageArea.ActualWidth, StageArea.ActualHeight)), _device.Current);
+    private void OnDrawStage(CanvasControl sender, CanvasDrawEventArgs args)
+    {
+        var stage = StageArea.TransformToVisual(Stage).TransformBounds(new Rect(0, 0, StageArea.ActualWidth, StageArea.ActualHeight));
+        var (laptop, keyboard) = PlaceOnStage(stage);
+        _laptop.Draw(sender, args.DrawingSession, laptop, _device.Current);
+        if (_dock <= 0) return;
+        if (_dock >= 1) KeyboardRenderer.Draw(sender, args.DrawingSession, keyboard, KeyboardLayout.Compact75, _keyboard.Current);
+        else
+            using (args.DrawingSession.CreateLayer((float)Eased))
+                KeyboardRenderer.Draw(sender, args.DrawingSession, keyboard, KeyboardLayout.Compact75, _keyboard.Current);
+    }
+
+    /// <summary>
+    /// The desk from above, at one scale, with room around it for the glow. Without the keyboard the laptop has it to
+    /// itself; in between, the laptop makes room while the keyboard slides in from its side.
+    /// </summary>
+    private (Rect Laptop, Rect Keyboard) PlaceOnStage(Rect stage)
+    {
+        var (size, laptop, keyboard) = _desk.Arrange(KeyboardLayout.Compact75);
+        double below = _desk.Place == KeyboardPlace.Front ? 30 : 0; // for the note under the keyboard
+        double u = Math.Max(0, Math.Min((stage.Width - 110) / size.X, (stage.Height - 88 - below) / size.Y));
+        double x = stage.X + (stage.Width - size.X * u) / 2, y = stage.Y + (stage.Height - below - size.Y * u) / 2 + 8;
+        Rect At(Vector2 place, Vector2 s) => new(x + place.X * u, y + place.Y * u, s.X * u, s.Y * u);
+
+        double w = Math.Max(0, Math.Min(stage.Width - 150, (stage.Height - 100) * Desk.LaptopSize.X / Desk.LaptopSize.Y)), h = w * Desk.LaptopSize.Y / Desk.LaptopSize.X;
+        Rect alone = new(stage.X + (stage.Width - w) / 2, stage.Y + (stage.Height - h) / 2 + 12, w, h), beside = At(laptop, Desk.LaptopSize);
+        double t = Eased, away = 1 - t;
+        double Mix(double a, double b) => a + (b - a) * t;
+        var keys = At(keyboard, Desk.KeyboardSize(KeyboardLayout.Compact75));
+        (keys.X, keys.Y) = _desk.Place switch
+        {
+            KeyboardPlace.Front => (keys.X, keys.Y + away * stage.Height * 0.4),
+            KeyboardPlace.Left => (keys.X - away * stage.Width * 0.4, keys.Y),
+            _ => (keys.X + away * stage.Width * 0.4, keys.Y),
+        };
+        return (new(Mix(alone.X, beside.X), Mix(alone.Y, beside.Y), Mix(alone.Width, beside.Width), Mix(alone.Height, beside.Height)), keys);
+    }
 
     /// <summary>Buttons and highlights lean toward the lights' own color, kept light enough to read.</summary>
     private void UpdateAccent()
@@ -293,7 +342,7 @@ public sealed partial class MainWindow : Window
 
     private GridViewItem MakeStyleCard(MusicStyle style, string name, string description)
     {
-        var canvas = MakeMusicCanvas(() => _music.Settings with { Style = style, Brightness = 1 });
+        var canvas = MakeMusicCanvas(() => _player.MusicSettings with { Style = style, Brightness = 1 });
         _styleCards.Add(canvas);
         return MakeCardItem(canvas, name, description);
     }
@@ -322,7 +371,8 @@ public sealed partial class MainWindow : Window
         return new()
         {
             IsSilent = false, Drive = 0.85f, Beats = (int)(t / 1.2), Hits = (int)(t / 0.6), Bass = MathF.Exp(-(float)(t % 1.2) * 2),
-            LowMid = Wave(1.7, 0), HighMid = Wave(2.1, 2), Treble = Wave(2.6, 4), Energy = Wave(0.8, 1), Left = Wave(1.3, 0), Right = Wave(1.3, 2.6),
+            LowMid = Wave(1.7, 0), HighMid = Wave(2.1, 2), Treble = Wave(2.6, 4),
+            Spectrum = Enumerable.Range(0, SoundAnalyzer.SpectrumBars).Select(i => Wave(1.4 + i * 0.05, i * 0.7) * (1 - i * 0.008f)).ToArray(), Energy = Wave(0.8, 1), Left = Wave(1.3, 0), Right = Wave(1.3, 2.6),
         };
     }
 
@@ -338,7 +388,7 @@ public sealed partial class MainWindow : Window
 
     private void OnPresetChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (Gallery.SelectedIndex < 0) return;
+        if (_loadingControls || Gallery.SelectedIndex < 0) return;
         _lastBuiltIn = Presets.All[Gallery.SelectedIndex];
         Show(_lastBuiltIn);
     }
@@ -346,13 +396,17 @@ public sealed partial class MainWindow : Window
     private void OnReset(object sender, RoutedEventArgs e)
     {
         if (_selected is not null) ShowMine(_selected);
-        else if (_playingMusic) ShowMusic(new MusicSettings { Style = _music.Settings.Style });
-        else Show(_lastBuiltIn = Presets.All[Gallery.SelectedIndex]);
+        else if (_playingMusic) ShowMusic(new MusicSettings { Style = _player.MusicSettings.Style });
+        else Show(_lastBuiltIn = Presets.All[Math.Max(Gallery.SelectedIndex, 0)]);
     }
 
     private void OnModeChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
-        if (_music is null) return; // still starting
+        if (_player is not null) ShowMode(); // otherwise still starting
+    }
+
+    private void ShowMode()
+    {
         var mode = Modes.SelectedItem;
         static Visibility If(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;
         Gallery.Visibility = If(mode == PresetsMode);
@@ -362,10 +416,11 @@ public sealed partial class MainWindow : Window
         LayerPanel.Visibility = If(mode == CreateMode && Advanced.IsOn);
         SimplePanel.Visibility = If(mode == CreateMode && !Advanced.IsOn);
         TunePanel.Visibility = If(mode != CreateMode);
+        ShowKeyboardParts();
 
         _selected = mode == MineMode ? (Mine.SelectedItem as GridViewItem)?.Tag as UserFile : null;
         if (mode == CreateMode) ShowCreate();
-        else if (mode == MusicMode) ShowMusic(_music.Settings);
+        else if (mode == MusicMode) ShowMusic(_player.MusicSettings);
         else if (_selected is not null) ShowMine(_selected);
         else Show(_lastBuiltIn);
     }
@@ -374,7 +429,7 @@ public sealed partial class MainWindow : Window
     {
         if (_loadingControls || Styles.SelectedIndex < 0 || !_playingMusic) return;
         _player.StartCrossfade();
-        ShowMusic(_music.Settings with { Style = MusicStyles[Styles.SelectedIndex].Style });
+        ShowMusic(_player.MusicSettings with { Style = MusicStyles[Styles.SelectedIndex].Style });
     }
 
     /// <summary>Plays music with these settings. Music uses the same controls as presets, under the names that fit it.</summary>
@@ -382,9 +437,10 @@ public sealed partial class MainWindow : Window
     {
         _loadingControls = true;
         _player.StartCrossfade();
-        _music.Settings = settings;
+        _player.MusicSettings = settings;
         var style = MusicStyles.First(s => s.Style == settings.Style);
         Styles.SelectedIndex = Array.IndexOf(MusicStyles, style);
+        ShowStyles();
         (PresetName.Text, PresetDescription.Text) = _selected is null ? (style.Name, style.Description) : (_selected.Name, "Music Vibe, " + style.Name);
         PresetDescription.Visibility = Visibility.Visible;
         (Speed.Header, Softness.Header) = ("Sensitivity", "Smoothness");
@@ -399,7 +455,7 @@ public sealed partial class MainWindow : Window
         Brightness.Value = settings.Brightness * 100;
         Softness.Value = settings.Smoothness * 100;
         _loadingControls = false;
-        if (!_playingMusic) _player.PlayMusic(_music);
+        if (!_playingMusic) _player.PlayMusic();
         _playingMusic = true;
         ShowSound();
     }
@@ -417,11 +473,30 @@ public sealed partial class MainWindow : Window
     }
 
     private void OnDrawSpectrum(CanvasControl sender, CanvasDrawEventArgs args) =>
-        _spectrum.Draw(sender, args.DrawingSession, (float)sender.ActualWidth, (float)sender.ActualHeight, _sound.Latest, _music.CurrentPalette, _music.Settings.Sensitivity);
+        _spectrum.Draw(sender, args.DrawingSession, (float)sender.ActualWidth, (float)sender.ActualHeight, _sound.Latest, _player.CurrentPalette, _player.MusicSettings.Sensitivity);
 
     private void OnStylesSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (Styles.ItemsPanelRoot is ItemsWrapGrid grid) grid.ItemWidth = Math.Floor((e.NewSize.Width - 2) / MusicStyles.Length);
+        SizeStyles(e.NewSize.Width);
+    }
+
+    /// <summary>Styles made for the keys need the keyboard, except one that is playing already.</summary>
+    private void ShowStyles()
+    {
+        for (int i = 0; i < Styles.Items.Count; i++)
+        {
+            bool shown = _connected || MusicStyles[i].Style is not (MusicStyle.KeyBars or MusicStyle.Rain or MusicStyle.Shockwave or MusicStyle.Waterfall) || i == Styles.SelectedIndex;
+            ((GridViewItem)Styles.Items[i]).Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        }
+        SizeStyles(Styles.ActualWidth);
+    }
+
+    private void SizeStyles(double available)
+    {
+        // All in one row; when the window is narrow it scrolls instead of cutting off names.
+        var cards = Styles.Items.Cast<GridViewItem>().Where(c => c.Visibility == Visibility.Visible).ToList();
+        double width = Math.Max(104, Math.Floor((available - 2) / Math.Max(1, cards.Count)) - 8);
+        foreach (var card in cards) card.Width = width;
     }
 
     private void Show(Profile preset)
@@ -451,12 +526,12 @@ public sealed partial class MainWindow : Window
         if (_playingMusic)
         {
             _player.StartCrossfade();
-            _music.Settings = _music.Settings with { Palette = name, PaletteColors = own };
+            _player.MusicSettings = _player.MusicSettings with { Palette = name, PaletteColors = own };
         }
         else Tune(_player.Profile with { Palette = name, PaletteColors = own }, crossfade: true);
     }
 
-    private void OnIntensity(object sender, RoutedEventArgs e) => ShowMusic(_music.Settings with
+    private void OnIntensity(object sender, RoutedEventArgs e) => ShowMusic(_player.MusicSettings with
     {
         Intensity = ReferenceEquals(sender, ChillButton) ? MusicIntensity.Chill : ReferenceEquals(sender, PartyButton) ? MusicIntensity.Party : MusicIntensity.Vibe,
     });
@@ -465,7 +540,7 @@ public sealed partial class MainWindow : Window
     {
         if (_loadingControls || _player is null) return;
         float speed = (float)Speed.Value, brightness = (float)Brightness.Value / 100, softness = (float)Softness.Value / 100;
-        if (_playingMusic) _music.Settings = _music.Settings with { Sensitivity = speed, Brightness = brightness, Smoothness = softness };
+        if (_playingMusic) _player.MusicSettings = _player.MusicSettings with { Sensitivity = speed, Brightness = brightness, Smoothness = softness };
         else Tune(_player.Profile with { Speed = speed, Brightness = brightness, Softness = softness }, crossfade: false);
     }
 

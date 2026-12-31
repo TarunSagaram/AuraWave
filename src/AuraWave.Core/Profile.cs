@@ -47,6 +47,8 @@ public sealed record Profile(string Name, IReadOnlyList<Layer> Layers)
     public IReadOnlyList<RgbColor>? PaletteColors { get; init; }
     public float Speed { get; init; } = 1;
     public float Brightness { get; init; } = 1;
+    /// <summary>Keys painted by hand, by name. They lie on top of all layers, and only show on a keyboard with a light per key.</summary>
+    public IReadOnlyDictionary<string, RgbColor>? KeyColors { get; init; }
     /// <summary>0 keeps each light distinct; 1 blends each light into its neighbours.</summary>
     public float Softness { get; init; } = 0.3f;
 
@@ -74,6 +76,7 @@ public sealed record Profile(string Name, IReadOnlyList<Layer> Layers)
             Description = UserFile.CleanText(p.Description, 200),
             PaletteColors = UserFile.CheckedColors(p.PaletteColors),
             Palette = p.PaletteColors is null ? Core.Palette.Find(p.Palette).Name : UserFile.CleanText(p.Palette, UserFile.MaxName),
+            KeyColors = p.KeyColors?.Where(k => KeyboardLayout.Compact75.Keys.Any(x => x.Name == k.Key)).ToDictionary(k => k.Key, k => k.Value) is { Count: > 0 } keys ? keys : null,
             Speed = Math.Clamp(p.Speed, MinSpeed, MaxSpeed),
             Brightness = Math.Clamp(p.Brightness, MinBrightness, 1),
             Softness = Math.Clamp(p.Softness, 0, 1),

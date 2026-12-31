@@ -28,10 +28,9 @@ internal sealed class LaptopRenderer
         [1.3f, 1, 1, 1.2f, 5, 1.2f, 1, 1.3f, 1, 1],
     ];
 
-    public void Draw(ICanvasResourceCreator device, CanvasDrawingSession ds, Rect area, RgbColor[] lamps)
+    public void Draw(ICanvasResourceCreator device, CanvasDrawingSession ds, Rect body, RgbColor[] lamps)
     {
-        var body = Fit(area);
-        if (body.IsEmpty) return;
+        if (body.Width < 100) return;
         float x = (float)body.X, y = (float)body.Y, w = (float)body.Width, h = (float)body.Height, u = w / 360;
 
         Color bl = Average(lamps, BackLeft), br = Average(lamps, BackRight), fl = Average(lamps, FrontLeft), fr = Average(lamps, FrontRight);
@@ -71,20 +70,10 @@ internal sealed class LaptopRenderer
         ds.DrawRoundedRectangle(pad, 5 * u, 5 * u, Color.FromArgb(40, 255, 255, 255), 1);
     }
 
-    /// <summary>Where the 360 x 265 mm laptop goes, with room around it for the glow. Empty if there is no space.</summary>
-    private static Rect Fit(Rect area)
-    {
-        double w = Math.Min(area.Width - 150, (area.Height - 100) * 360 / 265);
-        if (w < 120) return Rect.Empty;
-        double h = w * 265 / 360;
-        return new(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2 + 12, w, h);
-    }
-
     /// <summary>Where to click for one light: its keyboard zone, or a round spot at the edge. The three lights of a corner are drawn further apart than they are.</summary>
-    public static Rect Spot(Rect area, LampInfo lamp)
+    public static Rect Spot(Rect body, LampInfo lamp)
     {
-        var body = Fit(area);
-        if (body.IsEmpty) return body;
+        if (body.Width < 100) return Rect.Empty;
         double u = body.Width / 360;
         if (lamp.Purposes.Contains("Control"))
         {
@@ -180,8 +169,8 @@ internal sealed class LaptopRenderer
     private static Color Average(RgbColor[] lamps, int[] group) => Color.FromArgb(255,
         (byte)group.Average(i => lamps[i].R), (byte)group.Average(i => lamps[i].G), (byte)group.Average(i => lamps[i].B));
 
-    private static Color ToColor(RgbColor c) => Color.FromArgb(255, c.R, c.G, c.B);
-    private static Color Gray(byte v) => Color.FromArgb(255, v, v, (byte)(v * 1.15f));
+    internal static Color ToColor(RgbColor c) => Color.FromArgb(255, c.R, c.G, c.B);
+    internal static Color Gray(byte v) => Color.FromArgb(255, v, v, (byte)(v * 1.15f));
     private static Color Mix(Color a, Color b) => Color.FromArgb(255, (byte)((a.R + b.R) / 2), (byte)((a.G + b.G) / 2), (byte)((a.B + b.B) / 2));
     private static Color Scale(Color c, float k) => Color.FromArgb(255, (byte)(c.R * k), (byte)(c.G * k), (byte)(c.B * k));
 
@@ -192,7 +181,7 @@ internal sealed class LaptopRenderer
     }
 
     /// <summary>A bright light looks almost white at its core.</summary>
-    private static Color Lift(Color c)
+    internal static Color Lift(Color c)
     {
         float k = 0.35f * Math.Max(c.R, Math.Max(c.G, c.B)) / 255f;
         return Color.FromArgb(255, (byte)(c.R + (255 - c.R) * k), (byte)(c.G + (255 - c.G) * k), (byte)(c.B + (255 - c.B) * k));

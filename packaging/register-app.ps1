@@ -6,7 +6,7 @@ $manifest = Join-Path $PSScriptRoot 'AppxManifest.xml'
 if (-not (Test-Path (Join-Path $PSScriptRoot 'AuraWave.App.exe'))) { $manifest = Join-Path $env:LOCALAPPDATA 'AuraWave\App\AppxManifest.xml' }
 if (-not (Test-Path $manifest)) { Write-Host 'Run build.ps1 first.'; exit 1 }
 try {
-    Add-AppxPackage -Register $manifest -ErrorAction Stop
+    Add-AppxPackage -Register $manifest -ForceUpdateFromAnyVersion -ErrorAction Stop
     Get-AppxPackage AuraWave.App | Select-Object PackageFullName, Status, InstallLocation | Format-List
     Write-Host 'Registered. Open "AuraWave" from the Start menu.'
 } catch {

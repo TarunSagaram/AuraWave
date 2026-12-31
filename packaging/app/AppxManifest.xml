@@ -5,7 +5,7 @@
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          xmlns:uap7="http://schemas.microsoft.com/appx/manifest/uap/windows10/7"
          IgnorableNamespaces="uap uap3 uap7 rescap">
-  <Identity Name="AuraWave.App" Publisher="CN=AuraWave Local Dev" Version="1.2.0.0" ProcessorArchitecture="x64" />
+  <Identity Name="AuraWave.App" Publisher="CN=AuraWave Local Dev" Version="1.3.0.0" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>AuraWave</DisplayName>
     <PublisherDisplayName>AuraWave (local)</PublisherDisplayName>
