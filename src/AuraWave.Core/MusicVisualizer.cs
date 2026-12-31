@@ -10,6 +10,7 @@ public sealed record MusicSettings
 
     public MusicStyle Style { get; init; }
     public string Palette { get; init; } = "Synthwave";
+    public IReadOnlyList<RgbColor>? PaletteColors { get; init; }
     public float Sensitivity { get; init; } = 1;
     /// <summary>0 follows the music closely; 1 is slow and dreamy.</summary>
     public float Smoothness { get; init; } = 0.4f;
@@ -51,7 +52,7 @@ public sealed class MusicVisualizer
         var sound = _sound();
         Follow(sound, dt);
 
-        var palette = Palette.Find(Settings.Palette);
+        var palette = Palette.Find(Settings.Palette, Settings.PaletteColors);
         for (int i = 0; i < _position.Length; i++)
         {
             var (hue, level) = At(i);

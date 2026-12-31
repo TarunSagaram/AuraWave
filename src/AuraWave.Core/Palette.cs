@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.CompilerServices;
 
 namespace AuraWave.Core;
 
@@ -47,6 +48,12 @@ public sealed class Palette
     /// <summary>Finds a built-in palette; an unknown name gives the first one.</summary>
     public static Palette Find(string? name) =>
         BuiltIn.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)) ?? BuiltIn[0];
+
+    private static readonly ConditionalWeakTable<IReadOnlyList<RgbColor>, Palette> Made = [];
+
+    /// <summary>The user's own colors if there are any, otherwise the built-in palette with this name.</summary>
+    public static Palette Find(string? name, IReadOnlyList<RgbColor>? colors) =>
+        colors is { Count: > 0 } ? Made.GetValue(colors, c => new Palette("", [.. c])) : Find(name);
 
     private static Palette Make(string name, params int[] hex) =>
         new(name, hex.Select(h => new RgbColor((byte)(h >> 16), (byte)(h >> 8), (byte)h)).ToArray());

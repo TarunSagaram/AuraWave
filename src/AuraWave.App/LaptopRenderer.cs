@@ -30,12 +30,9 @@ internal sealed class LaptopRenderer
 
     public void Draw(ICanvasResourceCreator device, CanvasDrawingSession ds, Rect area, RgbColor[] lamps)
     {
-        // Fit a 360 x 265 mm laptop with room around it for the glow.
-        float w = (float)Math.Min(area.Width - 150, (area.Height - 100) * 360 / 265);
-        if (w < 120) return;
-        float h = w * 265 / 360, u = w / 360;
-        var body = new Rect(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2 + 12, w, h);
-        float x = (float)body.X, y = (float)body.Y;
+        var body = Fit(area);
+        if (body.IsEmpty) return;
+        float x = (float)body.X, y = (float)body.Y, w = (float)body.Width, h = (float)body.Height, u = w / 360;
 
         Color bl = Average(lamps, BackLeft), br = Average(lamps, BackRight), fl = Average(lamps, FrontLeft), fr = Average(lamps, FrontRight);
 
@@ -72,6 +69,32 @@ internal sealed class LaptopRenderer
         var pad = new Rect(x + w / 2 - 62 * u, y + 172 * u, 124 * u, 76 * u);
         ds.FillRoundedRectangle(pad, 5 * u, 5 * u, Gray(17));
         ds.DrawRoundedRectangle(pad, 5 * u, 5 * u, Color.FromArgb(40, 255, 255, 255), 1);
+    }
+
+    /// <summary>Where the 360 x 265 mm laptop goes, with room around it for the glow. Empty if there is no space.</summary>
+    private static Rect Fit(Rect area)
+    {
+        double w = Math.Min(area.Width - 150, (area.Height - 100) * 360 / 265);
+        if (w < 120) return Rect.Empty;
+        double h = w * 265 / 360;
+        return new(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2 + 12, w, h);
+    }
+
+    /// <summary>Where to click for one light: its keyboard zone, or a round spot at the edge. The three lights of a corner are drawn further apart than they are.</summary>
+    public static Rect Spot(Rect area, LampInfo lamp)
+    {
+        var body = Fit(area);
+        if (body.IsEmpty) return body;
+        double u = body.Width / 360;
+        if (lamp.Purposes.Contains("Control"))
+        {
+            double zone = (body.Width - 44 * u) / 4;
+            return new(body.X + 22 * u + zone * lamp.Index + 2 * u, body.Y + 46 * u, zone - 4 * u, 108 * u);
+        }
+        double size = Math.Max(20 * u, 24), x = Spread(lamp.Position.X * 1000, 360), y = Spread(lamp.Position.Y * 1000, 265);
+        return new(body.X + x * u - size / 2, body.Y + y * u - size / 2, size, size);
+
+        static double Spread(double mm, double end) => mm < 1 ? 0 : mm < end / 2 ? 30 : mm < end - 1 ? end - 30 : end;
     }
 
     private static void DrawKeyboard(ICanvasResourceCreator device, CanvasDrawingSession ds, Vector2 at, float w, float h, float u, RgbColor[] lamps)

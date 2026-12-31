@@ -32,6 +32,43 @@
         <Setter Property="FontSize" Value="16" />
         <Setter Property="FontWeight" Value="SemiBold" />
       </Style>
+      <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent" />
+      <SolidColorBrush x:Key="InfoBarSuccessSeverityBackgroundBrush" Color="#F21B1E28" />
+      <SolidColorBrush x:Key="InfoBarWarningSeverityBackgroundBrush" Color="#F21B1E28" />
+      <SolidColorBrush x:Key="InfoBarErrorSeverityBackgroundBrush" Color="#F21B1E28" />
+      <Style x:Key="IconButton" TargetType="Button">
+        <Setter Property="FontFamily" Value="{ThemeResource SymbolThemeFontFamily}" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Width" Value="32" />
+        <Setter Property="Height" Value="32" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+      </Style>
+      <!-- One light on the laptop view, on the Create screen. -->
+      <Style x:Key="LightToggle" TargetType="ToggleButton">
+        <Setter Property="UseSystemFocusVisuals" Value="True" />
+        <Setter Property="Template">
+          <Setter.Value>
+            <ControlTemplate TargetType="ToggleButton">
+              <Border x:Name="Frame" CornerRadius="{TemplateBinding CornerRadius}" Background="#01000000" BorderBrush="#80FFFFFF" BorderThickness="1.5">
+                <VisualStateManager.VisualStateGroups>
+                  <VisualStateGroup x:Name="CommonStates">
+                    <VisualState x:Name="Normal" />
+                    <VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="Frame.Background" Value="#28FFFFFF" /></VisualState.Setters></VisualState>
+                    <VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="Frame.Background" Value="#40FFFFFF" /></VisualState.Setters></VisualState>
+                    <VisualState x:Name="Disabled" />
+                    <VisualState x:Name="Checked"><VisualState.Setters><Setter Target="Frame.BorderBrush" Value="White" /><Setter Target="Frame.BorderThickness" Value="3" /><Setter Target="Frame.Background" Value="#10FFFFFF" /></VisualState.Setters></VisualState>
+                    <VisualState x:Name="CheckedPointerOver"><VisualState.Setters><Setter Target="Frame.BorderBrush" Value="White" /><Setter Target="Frame.BorderThickness" Value="3" /><Setter Target="Frame.Background" Value="#40FFFFFF" /></VisualState.Setters></VisualState>
+                    <VisualState x:Name="CheckedPressed"><VisualState.Setters><Setter Target="Frame.BorderBrush" Value="White" /><Setter Target="Frame.BorderThickness" Value="3" /></VisualState.Setters></VisualState>
+                    <VisualState x:Name="CheckedDisabled" />
+                  </VisualStateGroup>
+                </VisualStateManager.VisualStateGroups>
+              </Border>
+            </ControlTemplate>
+          </Setter.Value>
+        </Setter>
+      </Style>
     </Grid.Resources>
     <Grid.RowDefinitions>
       <RowDefinition Height="44" />
@@ -51,6 +88,7 @@
       <StackPanel Orientation="Horizontal" Spacing="10" Margin="20,0,0,0" VerticalAlignment="Center">
         <Ellipse Width="12" Height="12" Fill="{StaticResource AccentGlow}" />
         <TextBlock Text="AuraWave" FontWeight="SemiBold" FontSize="14" />
+        <TextBlock x:Name="VersionText" Style="{StaticResource Quiet}" FontSize="12" VerticalAlignment="Center" />
       </StackPanel>
     </Grid>
 
@@ -62,6 +100,8 @@
           <TextBlock x:Name="StatusText" FontSize="13" AutomationProperties.LiveSetting="Polite" />
         </StackPanel>
       </Border>
+      <Canvas x:Name="LightPicker" Visibility="Collapsed" />
+      <InfoBar x:Name="Toast" IsOpen="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" MaxWidth="560" Margin="20,0,20,4" />
     </Grid>
 
     <ScrollViewer Grid.Row="1" Grid.Column="1" VerticalScrollBarVisibility="Auto">
@@ -75,17 +115,60 @@
           <TextBlock x:Name="BackgroundText" Style="{StaticResource Quiet}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
           <HyperlinkButton x:Name="OpenSettings" Content="Open lighting settings" Click="OnOpenSettings" Padding="0,4" Foreground="{StaticResource AccentGlow}" />
         </StackPanel>
-        <Grid>
-          <TextBlock x:Name="PresetName" FontSize="26" FontWeight="SemiBold" />
-          <Button Content="Reset" Click="OnReset" HorizontalAlignment="Right" VerticalAlignment="Center" ToolTipService.ToolTip="Undo your changes to this preset" />
+        <StackPanel x:Name="TunePanel" Spacing="6">
+        <Grid ColumnSpacing="4">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="Auto" />
+          </Grid.ColumnDefinitions>
+          <TextBlock x:Name="PresetName" FontSize="26" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+          <Button Grid.Column="1" x:Name="SaveTuned" Style="{StaticResource IconButton}" Content="&#xE74E;" Click="OnSaveTuned" ToolTipService.ToolTip="Save to My presets" AutomationProperties.Name="Save to My presets" />
+          <Button Grid.Column="2" Style="{StaticResource IconButton}" Content="&#xE777;" Click="OnReset" ToolTipService.ToolTip="Undo your changes" AutomationProperties.Name="Reset" />
         </Grid>
-        <TextBlock x:Name="PresetDescription" Style="{StaticResource Quiet}" TextWrapping="Wrap" Margin="0,0,0,10" />
-        <TextBlock Text="Palette" Style="{StaticResource Quiet}" />
+        <TextBlock x:Name="PresetDescription" Style="{StaticResource Quiet}" TextWrapping="Wrap" />
+        <HyperlinkButton x:Name="Customize" Content="Edit layers and lights" Click="OnCustomize" Padding="0,2" Foreground="{StaticResource AccentGlow}" />
+        <StackPanel x:Name="PalettePanel">
+        <Grid Margin="0,2,0,2">
+          <TextBlock Text="Palette" Style="{StaticResource Quiet}" VerticalAlignment="Center" />
+          <Button Style="{StaticResource IconButton}" Content="&#xE710;" Click="OnNewPalette" HorizontalAlignment="Right" ToolTipService.ToolTip="Make your own palette" AutomationProperties.Name="New palette" />
+        </Grid>
         <GridView x:Name="Palettes" SelectionMode="Single" SelectionChanged="OnPaletteChanged" Margin="-4,0,-8,6"
                   AutomationProperties.Name="Palette" ScrollViewer.VerticalScrollMode="Disabled" />
+        </StackPanel>
         <Slider x:Name="Speed" Header="Speed" Minimum="0.25" Maximum="2" StepFrequency="0.05" SmallChange="0.05" ValueChanged="OnTuned" />
         <Slider x:Name="Brightness" Header="Brightness" Minimum="5" Maximum="100" StepFrequency="1" ValueChanged="OnTuned" />
         <Slider x:Name="Softness" Header="Softness" Minimum="0" Maximum="100" StepFrequency="1" ValueChanged="OnTuned" />
+        </StackPanel>
+
+        <StackPanel x:Name="LayerPanel" Visibility="Collapsed" Spacing="8">
+          <TextBlock x:Name="LayerTitle" FontSize="22" FontWeight="SemiBold" />
+          <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="*" />
+              <ColumnDefinition Width="112" />
+            </Grid.ColumnDefinitions>
+            <ComboBox x:Name="LayerEffect" Header="Effect" HorizontalAlignment="Stretch" SelectionChanged="OnLayerEffect" />
+            <ComboBox x:Name="LayerMix" Grid.Column="1" Header="Mix" HorizontalAlignment="Stretch" SelectionChanged="OnLayerMix" ToolTipService.ToolTip="How this layer meets the ones below it" />
+          </Grid>
+          <TextBlock Text="Lights (click them on the laptop)" Style="{StaticResource Quiet}" />
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <Button Content="All" Click="OnPickAll" />
+            <Button Content="Keyboard" Click="OnPickKeyboard" />
+            <Button Content="Edge" Click="OnPickEdge" />
+            <Button Content="None" Click="OnPickNone" />
+          </StackPanel>
+          <Grid>
+            <TextBlock x:Name="ColorsTitle" Style="{StaticResource Quiet}" VerticalAlignment="Center" />
+            <DropDownButton x:Name="FromPalette" Content="Palettes" HorizontalAlignment="Right" Padding="10,4" />
+          </Grid>
+          <Border x:Name="LayerColors" />
+          <Slider x:Name="LayerSpeed" Header="Speed" Minimum="0.02" Maximum="1.5" StepFrequency="0.02" SmallChange="0.02" ValueChanged="OnLayerTuned" />
+          <Slider x:Name="LayerAngle" Header="Direction" Minimum="0" Maximum="345" StepFrequency="15" SmallChange="15" ValueChanged="OnLayerTuned" />
+          <Slider x:Name="LayerSize" Header="Size" Minimum="0.2" Maximum="4" StepFrequency="0.1" SmallChange="0.1" ValueChanged="OnLayerTuned" />
+          <Slider x:Name="LayerBrightness" Header="Brightness" Minimum="0" Maximum="100" StepFrequency="1" ValueChanged="OnLayerTuned" />
+          <Slider x:Name="LayerSoftness" Header="Softness" Minimum="0" Maximum="100" StepFrequency="1" ValueChanged="OnLayerTuned" />
+        </StackPanel>
       </StackPanel>
     </ScrollViewer>
 
@@ -93,17 +176,63 @@
       <Grid>
       <SelectorBar x:Name="Modes" SelectionChanged="OnModeChanged" Margin="-12,0,0,0" AutomationProperties.Name="Mode">
         <SelectorBarItem x:Name="PresetsMode" Text="Presets" FontSize="16" FontWeight="SemiBold" IsSelected="True" />
+        <SelectorBarItem x:Name="MineMode" Text="My presets" FontSize="16" FontWeight="SemiBold" />
         <SelectorBarItem x:Name="MusicMode" Text="Music Vibe" FontSize="16" FontWeight="SemiBold">
           <SelectorBarItem.Icon>
             <FontIcon Glyph="&#xE8D6;" />
           </SelectorBarItem.Icon>
         </SelectorBarItem>
+        <SelectorBarItem x:Name="CreateMode" Text="Create" FontSize="16" FontWeight="SemiBold">
+          <SelectorBarItem.Icon>
+            <FontIcon Glyph="&#xE790;" />
+          </SelectorBarItem.Icon>
+        </SelectorBarItem>
       </SelectorBar>
         <TextBlock x:Name="SoundStatus" Style="{StaticResource Quiet}" HorizontalAlignment="Right" VerticalAlignment="Center"
                    Margin="0,0,8,0" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite" />
+        <StackPanel x:Name="MineButtons" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0" Visibility="Collapsed">
+          <Button Content="Import" Click="OnImport" />
+          <Button Content="New" Click="OnNewLook" />
+        </StackPanel>
+        <TextBlock x:Name="LayerHint" Text="Layers, from bottom to top" Style="{StaticResource Quiet}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0" Visibility="Collapsed" />
       </Grid>
       <GridView x:Name="Gallery" SelectionMode="Single" SelectionChanged="OnPresetChanged" SizeChanged="OnGallerySizeChanged"
                 Margin="-4,0,0,0" AutomationProperties.Name="Presets" ScrollViewer.VerticalScrollMode="Disabled" />
+      <Grid x:Name="MinePanel" Height="200" Visibility="Collapsed">
+        <GridView x:Name="Mine" SelectionMode="Single" SelectionChanged="OnMineChanged" SizeChanged="OnGallerySizeChanged" Margin="-4,0,0,0" AutomationProperties.Name="My presets" />
+        <TextBlock x:Name="MineEmpty" Text="Nothing here yet. Click New to make your own look, or save a preset you've tuned." Style="{StaticResource Quiet}" HorizontalAlignment="Center" VerticalAlignment="Center" />
+      </Grid>
+      <StackPanel x:Name="CreatePanel" Height="200" Spacing="10" Visibility="Collapsed">
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <TextBox x:Name="LookName" Width="230" MaxLength="40" PlaceholderText="Name your look" AutomationProperties.Name="Name" />
+          <Button x:Name="SaveLook" Content="Save" Click="OnSaveLook" />
+          <DropDownButton x:Name="StartFrom" Content="Start from" />
+          <Button x:Name="UndoButton" Style="{StaticResource IconButton}" Content="&#xE7A7;" Click="OnUndo" ToolTipService.ToolTip="Undo (Ctrl+Z)" AutomationProperties.Name="Undo">
+            <Button.KeyboardAccelerators><KeyboardAccelerator Key="Z" Modifiers="Control" /></Button.KeyboardAccelerators>
+          </Button>
+          <Button x:Name="RedoButton" Style="{StaticResource IconButton}" Content="&#xE7A6;" Click="OnRedo" ToolTipService.ToolTip="Redo (Ctrl+Y)" AutomationProperties.Name="Redo">
+            <Button.KeyboardAccelerators><KeyboardAccelerator Key="Y" Modifiers="Control" /></Button.KeyboardAccelerators>
+          </Button>
+        </StackPanel>
+        <Grid ColumnSpacing="8">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <Button x:Name="AddLayer" Width="96" Height="136" VerticalAlignment="Top" CornerRadius="8" Click="OnAddLayer" AutomationProperties.Name="Add layer">
+            <StackPanel Spacing="6">
+              <FontIcon Glyph="&#xE710;" />
+              <TextBlock Text="Add layer" FontSize="13" />
+            </StackPanel>
+          </Button>
+          <GridView x:Name="LayerStrip" Grid.Column="1" SelectionMode="Single" SelectionChanged="OnLayerSelected" AutomationProperties.Name="Layers"
+                    ScrollViewer.HorizontalScrollMode="Enabled" ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollMode="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled">
+            <GridView.ItemsPanel>
+              <ItemsPanelTemplate><ItemsStackPanel Orientation="Horizontal" /></ItemsPanelTemplate>
+            </GridView.ItemsPanel>
+          </GridView>
+        </Grid>
+      </StackPanel>
       <!-- The same height as the two rows of presets, so the laptop doesn't move when switching. -->
       <StackPanel x:Name="MusicPanel" Visibility="Collapsed">
         <GridView x:Name="Styles" SelectionMode="Single" SelectionChanged="OnStyleChanged" SizeChanged="OnStylesSizeChanged"

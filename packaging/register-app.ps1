@@ -2,7 +2,8 @@
 # Changes no Windows settings. Undo: Get-AppxPackage AuraWave.App | Remove-AppxPackage
 # From the release zip the app is next to this script; from the source code it is where build.ps1 puts it.
 $manifest = Join-Path $PSScriptRoot 'AppxManifest.xml'
-if (-not (Test-Path $manifest)) { $manifest = Join-Path $env:LOCALAPPDATA 'AuraWave\App\AppxManifest.xml' }
+# The source folder has another program's manifest here, so look for the app itself.
+if (-not (Test-Path (Join-Path $PSScriptRoot 'AuraWave.App.exe'))) { $manifest = Join-Path $env:LOCALAPPDATA 'AuraWave\App\AppxManifest.xml' }
 if (-not (Test-Path $manifest)) { Write-Host 'Run build.ps1 first.'; exit 1 }
 try {
     Add-AppxPackage -Register $manifest -ErrorAction Stop

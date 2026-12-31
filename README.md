@@ -6,11 +6,12 @@
 
 ## What you get
 
-| | |
+| Feature | |
 | --- | --- |
 | 🎨 **12 presets** | Aurora, Neon Tokyo, Lava, Ocean Waves, Candlelight and more. Recolor each with 12 palettes |
 | 🎵 **Music Vibe** | Four styles that follow whatever your laptop is playing |
 | 💻 **Live laptop view** | See the look on screen before it touches your lights |
+| 🖌️ **Create your own** | Stack layers, light single lamps, pick any color, then save, export and share |
 | 🎛️ **Easy tuning** | Speed, brightness and softness, with one click to reset |
 | 🌙 **Runs quietly** | Sits next to the clock and keeps your lighting on while you use other apps |
 
@@ -26,6 +27,16 @@
 - **Bass Pulse:** every beat spreads out from the middle
 - **Flow:** colors speed up as the music builds
 - **Stereo:** left and right speakers light their own side
+
+### Create your own look
+
+![The Create screen with layers and single lights](docs/create.png)
+
+Click lights on the laptop, give them a color or gradient, and choose an effect: static, breathing, wave, color cycle,
+flowing colors, comet, ripple and more. Stack up to 16 layers, with undo when something goes wrong. Your presets, music
+setups and palettes live in `Documents\AuraWave\My presets` and can be exported as small `.aurawave` files.
+
+> The Create screen is newer than release 1.0.0. Until the next release, [build it yourself](#build-it-yourself) to try it.
 
 ## Install
 
@@ -58,17 +69,10 @@ You need Windows 11, build 26100 or newer.
 
 ## How it works
 
-```mermaid
-flowchart LR
-  A[Presets] --> C[Colors for each light]
-  B[Your music] --> C
-  C --> D[Safety limiter]
-  D --> E[Windows Dynamic Lighting]
-  E --> F[Your lights]
-```
+**Preset, music or your own look** → a color for each light → **safety limiter** → Windows Dynamic Lighting → your lights
 
 **Gentle on your lights.** Every color passes the safety limiter. It fades each change and allows at most 3
-bright-dark-bright cycles a second per light. Nothing is written to the lights' firmware.
+bright-dark-bright cycles a second per light, for imported presets too. Nothing is written to the lights' firmware.
 
 **Private.** No account, no telemetry, no network connections. Music Vibe listens to what the laptop plays, never the
 microphone, and saves no sound. A small log of when Windows gives or takes the lights stays in your Documents folder.
@@ -83,7 +87,8 @@ powershell -ExecutionPolicy Bypass -File build.ps1                    # test and
 powershell -ExecutionPolicy Bypass -File packaging\register-app.ps1   # optional, needs Developer Mode
 ```
 
-The app ends up in `%LOCALAPPDATA%\AuraWave\App`. `tools\make-release.ps1` makes the portable zip, and
+The app ends up in `%LOCALAPPDATA%\AuraWave\App`. Later, double-click `update.cmd` to build and
+install the newest version. `tools\make-release.ps1` makes the portable zip, and
 `tools\publish-app.ps1` builds a separate test copy while AuraWave is open.
 
 | Folder | What it holds |

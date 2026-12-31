@@ -17,7 +17,7 @@ internal sealed class SpectrumRenderer
     {
         float dt = (float)Math.Min(TimeProvider.System.GetElapsedTime(_last).TotalSeconds, 0.1);
         _last = TimeProvider.System.GetTimestamp();
-        var palette = Palette.Find(settings.Palette);
+        var palette = Palette.Find(settings.Palette, settings.PaletteColors);
         float step = w / (2 * Bars), bar = Math.Max(step * 0.62f, 1.5f);
 
         using var bars = new CanvasCommandList(device);

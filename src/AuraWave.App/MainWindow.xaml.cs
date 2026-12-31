@@ -33,9 +33,13 @@ public sealed partial class MainWindow : Window
     private readonly DispatcherQueueTimer _timer;
     private readonly TrayIcon _tray;
     private readonly EffectEngine _previewEngine;
-    private readonly List<(CanvasControl Canvas, Profile Preset)> _cards = [];
+    private readonly List<CanvasControl> _cards = [];
     private readonly List<CanvasControl> _styleCards = [];
     private readonly LaptopRenderer _laptop = new();
+    private readonly UserLibrary _library = new(Path.Combine(App.Fake == FakeLights.None
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "AuraWave")
+        : Path.Combine(Path.GetTempPath(), "AuraWave-simulated"), "My presets"));
+    private Profile _lastBuiltIn = Presets.All[0]; // with the user's tuning
     private readonly SpectrumRenderer _spectrum = new();
     private readonly SoundCapture _sound = new();
     private readonly MusicVisualizer _music;
@@ -44,7 +48,7 @@ public sealed partial class MainWindow : Window
     private readonly long _start = TimeProvider.System.GetTimestamp();
     private Vector3 _accentNow = new(0, 229, 160);
     private int _frame;
-    private bool _loadingControls, _quitting, _asking;
+    private bool _loadingControls, _quitting, _asking, _playingMusic;
 
     public MainWindow()
     {
@@ -56,12 +60,16 @@ public sealed partial class MainWindow : Window
         _previewEngine = new EffectEngine(_device.Lamps);
         _player = new EffectPlayer(_device, Presets.All[0]);
 
-        foreach (var palette in Palette.BuiltIn) Palettes.Items.Add(MakeSwatch(palette));
+        VersionText.Text = typeof(App).Assembly.GetName().Version?.ToString(3);
+        RefreshPalettes();
         foreach (var preset in Presets.All) Gallery.Items.Add(MakeCard(preset));
         Gallery.SelectedIndex = 0;
         _music = new MusicVisualizer(_device.Lamps, () => _sound.Latest);
         foreach (var (style, name, description) in MusicStyles) Styles.Items.Add(MakeStyleCard(style, name, description));
         Styles.SelectedIndex = 0;
+        SetUpCreate();
+        RefreshMine();
+        if (_library.Skipped > 0) ShowToast($"{_library.Skipped} saved item(s) couldn't be read. The files are still in your My presets folder.", InfoBarSeverity.Warning);
 
         Root.Loaded += (_, _) =>
         {
@@ -74,8 +82,8 @@ public sealed partial class MainWindow : Window
         nint window = WinRT.Interop.WindowNative.GetWindowHandle(this);
         string icon = Path.Combine(AppContext.BaseDirectory, "AuraWave.ico");
         AppWindow.SetIcon(icon);
-        _tray = new TrayIcon(window, icon, () => ControlLights.IsOn, () => MusicOn);
-        _tray.ToggleMusic += () => Modes.SelectedItem = MusicOn ? PresetsMode : MusicMode;
+        _tray = new TrayIcon(window, icon, () => ControlLights.IsOn, () => _playingMusic);
+        _tray.ToggleMusic += () => Modes.SelectedItem = _playingMusic ? PresetsMode : MusicMode;
         _tray.ShowWindow += BringToFront;
         _tray.LightsOff += () => ControlLights.IsOn = false;
         _tray.Quit += Quit;
@@ -91,7 +99,7 @@ public sealed partial class MainWindow : Window
             _lights.WindowInFront = GetForegroundWindow() == window;
             bool visible = AppWindow.IsVisible && AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
             // Listen only while there is something to show it on.
-            if (MusicOn && (visible || ControlLights.IsOn)) _sound.Start();
+            if (_playingMusic && (visible || ControlLights.IsOn)) _sound.Start();
             else _sound.Stop();
             if (visible || ControlLights.IsOn)
             {
@@ -104,6 +112,7 @@ public sealed partial class MainWindow : Window
         _timer.Start();
         Closed += (_, _) =>
         {
+            KeepDraft();
             _timer.Stop();
             _sound.Dispose();
             _tray.Dispose();
@@ -129,15 +138,11 @@ public sealed partial class MainWindow : Window
         if (_frame % 2 != 0) return;
         Stage.Invalidate();
         UpdateAccent();
-        if (MusicOn)
-        {
-            Spectrum.Invalidate();
-            ShowSound();
-            if (_animate && _lights.WindowInFront) _styleCards[_frame / 2 % _styleCards.Count].Invalidate();
-            return;
-        }
-        if (_animate && _lights.WindowInFront) _cards[_frame / 2 % _cards.Count].Canvas.Invalidate();
-        if (_animate && _lights.WindowInFront) _cards[(_frame / 2 + _cards.Count / 2) % _cards.Count].Canvas.Invalidate();
+        if (_playingMusic) ShowSound();
+        if (Modes.SelectedItem == MusicMode) Spectrum.Invalidate();
+        if (!_animate || !_lights.WindowInFront) return;
+        var cards = Modes.SelectedItem == MusicMode ? _styleCards : Modes.SelectedItem == MineMode ? _mineCards : Modes.SelectedItem == CreateMode ? _layerCards : _cards;
+        for (int i = 0; i < Math.Min(cards.Count, 2); i++) cards[(_frame / 2 + i * cards.Count / 2) % cards.Count].Invalidate();
     }
 
     public void BringToFront()
@@ -160,27 +165,34 @@ public sealed partial class MainWindow : Window
         if (_quitting || !ControlLights.IsOn) return;
         args.Cancel = true;
         if (_asking) return;
-        _asking = true;
         var dialog = new ContentDialog
         {
-            XamlRoot = Root.XamlRoot,
-            RequestedTheme = ElementTheme.Dark,
             Title = "Keep your lighting running?",
             Content = "AuraWave can keep running next to the clock. Quitting gives your lights back to Windows and Armoury Crate.",
             PrimaryButtonText = "Keep running",
             SecondaryButtonText = "Quit",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Primary,
         };
+        var answer = await Ask(dialog);
+        if (answer == ContentDialogResult.Primary) AppWindow.Hide();
+        else if (answer == ContentDialogResult.Secondary) Quit();
+    }
+
+    /// <summary>Shows a dialog in the app's own look. Only one can be open at a time.</summary>
+    private async Task<ContentDialogResult> Ask(ContentDialog dialog)
+    {
+        if (_asking) return ContentDialogResult.None;
+        _asking = true;
+        dialog.XamlRoot = Root.XamlRoot;
+        dialog.RequestedTheme = ElementTheme.Dark;
+        dialog.CloseButtonText = "Cancel";
+        dialog.DefaultButton = ContentDialogButton.Primary;
         // Windows' own accent can be too dark for the button's black text; the app's accent is always light.
         foreach (string key in new[] { "AccentButtonBackground", "AccentButtonBackgroundPointerOver", "AccentButtonBackgroundPressed" })
             dialog.Resources[key] = _accent;
         foreach (string key in new[] { "AccentButtonForeground", "AccentButtonForegroundPointerOver", "AccentButtonForegroundPressed" })
             dialog.Resources[key] = new SolidColorBrush(Color.FromArgb(255, 0, 0, 0));
-        var answer = await dialog.ShowAsync();
-        _asking = false;
-        if (answer == ContentDialogResult.Primary) AppWindow.Hide();
-        else if (answer == ContentDialogResult.Secondary) Quit();
+        try { return await dialog.ShowAsync(); }
+        finally { _asking = false; }
     }
 
     private async void OnOpenSettings(object sender, RoutedEventArgs e) =>
@@ -247,18 +259,32 @@ public sealed partial class MainWindow : Window
 
     private GridViewItem MakeCard(Profile preset)
     {
+        var canvas = MakePresetCanvas(() => preset);
+        _cards.Add(canvas);
+        return MakeCardItem(canvas, preset.Name, preset.Description);
+    }
+
+    private CanvasControl MakePresetCanvas(Func<Profile> preset)
+    {
         var canvas = new CanvasControl { ClearColor = Color.FromArgb(255, 12, 13, 18) };
         var colors = new RgbColor[_previewEngine.LampCount];
         canvas.Draw += (s, e) =>
         {
-            _previewEngine.Render(preset, (_animate ? Seconds : 4) * preset.Speed, colors);
+            var p = preset();
+            _previewEngine.Render(p, (_animate ? Seconds : 4) * p.Speed, colors);
             LaptopRenderer.DrawCard(s, e.DrawingSession, s.Size.ToVector2(), colors);
         };
-        _cards.Add((canvas, preset));
-        return MakeCardItem(canvas, preset.Name, preset.Description);
+        return canvas;
     }
 
     private GridViewItem MakeStyleCard(MusicStyle style, string name, string description)
+    {
+        var canvas = MakeMusicCanvas(() => _music.Settings with { Style = style, Brightness = 1 });
+        _styleCards.Add(canvas);
+        return MakeCardItem(canvas, name, description);
+    }
+
+    private CanvasControl MakeMusicCanvas(Func<MusicSettings> settings)
     {
         var canvas = new CanvasControl { ClearColor = Color.FromArgb(255, 12, 13, 18) };
         var colors = new RgbColor[_device.Lamps.Count];
@@ -266,13 +292,12 @@ public sealed partial class MainWindow : Window
         double last = Seconds;
         canvas.Draw += (s, e) =>
         {
-            preview.Settings = _music.Settings with { Style = style, Brightness = 1 };
+            preview.Settings = settings();
             preview.Render(Seconds - last, colors);
             last = Seconds;
             LaptopRenderer.DrawCard(s, e.DrawingSession, s.Size.ToVector2(), colors);
         };
-        _styleCards.Add(canvas);
-        return MakeCardItem(canvas, name, description);
+        return canvas;
     }
 
     /// <summary>A made-up calm beat, so the style cards show what they do before any music plays.</summary>
@@ -302,11 +327,11 @@ public sealed partial class MainWindow : Window
         var brush = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 1) };
         for (int i = 0; i <= 8; i++)
         {
-            var c = palette.At(i / 8f * 0.85f);
+            var c = palette.At(i / 8f * (palette.Colors.Count - 1f) / palette.Colors.Count);
             brush.GradientStops.Add(new() { Offset = i / 8.0, Color = Color.FromArgb(255, c.R, c.G, c.B) });
         }
         var swatch = new Border { Width = 56, Height = 32, CornerRadius = new(6), Background = brush };
-        var item = new GridViewItem { Content = swatch };
+        var item = new GridViewItem { Content = swatch, Tag = palette };
         AutomationProperties.SetName(item, palette.Name + " palette");
         ToolTipService.SetToolTip(item, palette.Name);
         return item;
@@ -314,52 +339,64 @@ public sealed partial class MainWindow : Window
 
     private void OnPresetChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (Gallery.SelectedIndex >= 0) Load(Presets.All[Gallery.SelectedIndex]);
+        if (Gallery.SelectedIndex < 0) return;
+        _lastBuiltIn = Presets.All[Gallery.SelectedIndex];
+        Show(_lastBuiltIn);
     }
 
     private void OnReset(object sender, RoutedEventArgs e)
     {
-        if (MusicOn) LoadMusic(new MusicSettings { Style = _music.Settings.Style });
-        else Load(Presets.All[Gallery.SelectedIndex]);
+        if (_selected is not null) ShowMine(_selected);
+        else if (_playingMusic) ShowMusic(new MusicSettings { Style = _music.Settings.Style });
+        else Show(_lastBuiltIn = Presets.All[Gallery.SelectedIndex]);
     }
-
-    private bool MusicOn => Modes.SelectedItem == MusicMode;
 
     private void OnModeChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
         if (_music is null) return; // still starting
-        MusicPanel.Visibility = SoundStatus.Visibility = MusicOn ? Visibility.Visible : Visibility.Collapsed;
-        Gallery.Visibility = MusicOn ? Visibility.Collapsed : Visibility.Visible;
-        if (MusicOn)
-        {
-            LoadMusic(_music.Settings);
-            _player.PlayMusic(_music);
-        }
-        else Load(_player.Profile);
+        var mode = Modes.SelectedItem;
+        static Visibility If(bool shown) => shown ? Visibility.Visible : Visibility.Collapsed;
+        Gallery.Visibility = If(mode == PresetsMode);
+        MinePanel.Visibility = MineButtons.Visibility = If(mode == MineMode);
+        MusicPanel.Visibility = SoundStatus.Visibility = If(mode == MusicMode);
+        CreatePanel.Visibility = LayerPanel.Visibility = LightPicker.Visibility = LayerHint.Visibility = If(mode == CreateMode);
+        TunePanel.Visibility = If(mode != CreateMode);
+
+        _selected = mode == MineMode ? (Mine.SelectedItem as GridViewItem)?.Tag as UserFile : null;
+        if (mode == CreateMode) ShowCreate();
+        else if (mode == MusicMode) ShowMusic(_music.Settings);
+        else if (_selected is not null) ShowMine(_selected);
+        else Show(_lastBuiltIn);
     }
 
     private void OnStyleChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (Styles.SelectedIndex < 0 || !MusicOn) return;
+        if (_loadingControls || Styles.SelectedIndex < 0 || !_playingMusic) return;
         _player.StartCrossfade();
-        LoadMusic(_music.Settings with { Style = MusicStyles[Styles.SelectedIndex].Style });
+        ShowMusic(_music.Settings with { Style = MusicStyles[Styles.SelectedIndex].Style });
     }
 
-    /// <summary>Music uses the same controls as presets, under the names that fit it.</summary>
-    private void LoadMusic(MusicSettings settings)
+    /// <summary>Plays music with these settings. Music uses the same controls as presets, under the names that fit it.</summary>
+    private void ShowMusic(MusicSettings settings)
     {
         _loadingControls = true;
-        if (settings.Palette != _music.Settings.Palette) _player.StartCrossfade();
+        _player.StartCrossfade();
         _music.Settings = settings;
         var style = MusicStyles.First(s => s.Style == settings.Style);
-        (PresetName.Text, PresetDescription.Text) = (style.Name, style.Description);
+        Styles.SelectedIndex = Array.IndexOf(MusicStyles, style);
+        (PresetName.Text, PresetDescription.Text) = _selected is null ? (style.Name, style.Description) : (_selected.Name, "Music Vibe, " + style.Name);
+        PresetDescription.Visibility = Visibility.Visible;
         (Speed.Header, Softness.Header) = ("Sensitivity", "Smoothness");
         (Speed.Maximum, Speed.Minimum) = (MusicSettings.MaxSensitivity, MusicSettings.MinSensitivity);
-        SelectPalette(settings.Palette);
+        SelectPalette(settings.Palette, settings.PaletteColors);
+        PalettePanel.Visibility = Visibility.Visible;
+        Customize.Visibility = Visibility.Collapsed;
         Speed.Value = settings.Sensitivity;
         Brightness.Value = settings.Brightness * 100;
         Softness.Value = settings.Smoothness * 100;
         _loadingControls = false;
+        if (!_playingMusic) _player.PlayMusic(_music);
+        _playingMusic = true;
         ShowSound();
     }
 
@@ -383,54 +420,56 @@ public sealed partial class MainWindow : Window
         if (Styles.ItemsPanelRoot is ItemsWrapGrid grid) grid.ItemWidth = Math.Floor((e.NewSize.Width - 2) / MusicStyles.Length);
     }
 
-    private void SelectPalette(string name) => Palettes.SelectedIndex = Palette.BuiltIn.ToList().FindIndex(p => p.Name == name);
-
-    private void Load(Profile preset)
+    private void Show(Profile preset)
     {
         _loadingControls = true;
         PresetName.Text = preset.Name;
         PresetDescription.Text = preset.Description;
+        PresetDescription.Visibility = preset.Description == "" ? Visibility.Collapsed : Visibility.Visible;
         (Speed.Header, Softness.Header) = ("Speed", "Softness");
         (Speed.Minimum, Speed.Maximum) = (0.25, 2);
-        SelectPalette(preset.Palette);
+        SelectPalette(preset.Palette, preset.PaletteColors);
+        // A palette changes nothing when every layer has colors of its own.
+        PalettePanel.Visibility = preset.Layers.All(l => l.Colors is not null) ? Visibility.Collapsed : Visibility.Visible;
+        Customize.Visibility = Visibility.Visible;
         Speed.Value = preset.Speed;
         Brightness.Value = preset.Brightness * 100;
         Softness.Value = preset.Softness * 100;
         _loadingControls = false;
+        _playingMusic = false;
         _player.Play(preset, crossfade: true);
     }
 
     private void OnPaletteChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (_loadingControls || Palettes.SelectedIndex < 0) return;
-        if (MusicOn) LoadMusic(_music.Settings with { Palette = Palette.BuiltIn[Palettes.SelectedIndex].Name });
-        else
-            _player.Play(_player.Profile with { Palette = Palette.BuiltIn[Palettes.SelectedIndex].Name }, crossfade: true);
+        if (_loadingControls || (Palettes.SelectedItem as GridViewItem)?.Tag is not Palette palette) return;
+        var own = palette.Name == "" ? palette.Colors : null;
+        string name = AutomationProperties.GetName((GridViewItem)Palettes.SelectedItem);
+        name = own is null ? palette.Name : name;
+        if (_playingMusic)
+        {
+            _player.StartCrossfade();
+            _music.Settings = _music.Settings with { Palette = name, PaletteColors = own };
+        }
+        else Tune(_player.Profile with { Palette = name, PaletteColors = own }, crossfade: true);
     }
 
     private void OnTuned(object sender, RangeBaseValueChangedEventArgs e)
     {
         if (_loadingControls || _player is null) return;
-        if (MusicOn)
-        {
-            _music.Settings = _music.Settings with
-            {
-                Sensitivity = (float)Speed.Value,
-                Brightness = (float)Brightness.Value / 100,
-                Smoothness = (float)Softness.Value / 100,
-            };
-            return;
-        }
-        _player.Play(_player.Profile with
-        {
-            Speed = (float)Speed.Value,
-            Brightness = (float)Brightness.Value / 100,
-            Softness = (float)Softness.Value / 100,
-        }, crossfade: false);
+        float speed = (float)Speed.Value, brightness = (float)Brightness.Value / 100, softness = (float)Softness.Value / 100;
+        if (_playingMusic) _music.Settings = _music.Settings with { Sensitivity = speed, Brightness = brightness, Smoothness = softness };
+        else Tune(_player.Profile with { Speed = speed, Brightness = brightness, Softness = softness }, crossfade: false);
+    }
+
+    private void Tune(Profile profile, bool crossfade)
+    {
+        if (_selected is null) _lastBuiltIn = profile;
+        _player.Play(profile, crossfade);
     }
 
     private void OnGallerySizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (Gallery.ItemsPanelRoot is ItemsWrapGrid grid) grid.ItemWidth = Math.Floor((e.NewSize.Width - 2) / CardsPerRow);
+        if (((GridView)sender).ItemsPanelRoot is ItemsWrapGrid grid) grid.ItemWidth = Math.Floor((e.NewSize.Width - 2) / CardsPerRow);
     }
 }

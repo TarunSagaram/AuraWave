@@ -31,17 +31,39 @@ public sealed class EffectEngine
     /// <param name="phase">Seconds of effect time, already multiplied by the profile's speed.</param>
     public void Render(Profile profile, double phase, Span<RgbColor> output)
     {
-        var palette = Palette.Find(profile.Palette);
-        Span<Vector3> mixed = stackalloc Vector3[LampCount];
-        for (int i = 0; i < LampCount; i++)
+        var shared = Palette.Find(profile.Palette, profile.PaletteColors);
+        Span<Vector3> mixed = stackalloc Vector3[LampCount], light = stackalloc Vector3[LampCount];
+        Span<float> cover = stackalloc float[LampCount];
+        mixed.Clear();
+        foreach (var layer in profile.Layers)
         {
-            var color = Vector3.Zero;
-            foreach (var layer in profile.Layers)
+            if (layer.Hidden) continue;
+            var palette = layer.Colors is null ? shared : Palette.Find(null, layer.Colors);
+            bool dims = layer.Blend == BlendMode.Multiply;
+            float brightness = MathF.Pow(layer.Brightness, 2.2f);
+            for (int i = 0; i < LampCount; i++)
             {
-                if (layer.Region == LampRegion.Keyboard && !_isKeyboard[i] || layer.Region == LampRegion.Edge && _isKeyboard[i]) continue;
-                color = Blend(color, layer, _position[i], phase, palette);
+                (light[i], cover[i]) = (Vector3.Zero, 0);
+                if (!layer.Covers(i, _isKeyboard[i])) continue;
+                var (hue, level) = Evaluate(layer, _position[i], phase);
+                cover[i] = (dims ? 1 - level : level) * layer.Opacity;
+                if (!dims) light[i] = palette.Sample(hue) * (brightness * cover[i]);
             }
-            mixed[i] = color;
+            for (int i = 0; i < LampCount; i++)
+            {
+                var (l, c) = (light[i], cover[i]);
+                if (layer.Softness > 0)
+                {
+                    var (spillLight, spillCover) = (Vector3.Zero, 0f);
+                    for (int j = 0; j < LampCount; j++)
+                    {
+                        spillLight += light[j] * _neighbours[i][j];
+                        spillCover += cover[j] * _neighbours[i][j];
+                    }
+                    (l, c) = (Vector3.Lerp(l, spillLight, layer.Softness), float.Lerp(c, spillCover, layer.Softness));
+                }
+                mixed[i] = layer.Blend == BlendMode.Add ? Vector3.Min(mixed[i] + l, Vector3.One) : mixed[i] * (1 - c) + l;
+            }
         }
         for (int i = 0; i < LampCount; i++)
         {
@@ -51,7 +73,8 @@ public sealed class EffectEngine
         }
     }
 
-    private static Vector3 Blend(Vector3 below, Layer layer, Vector2 at, double phase, Palette palette)
+    /// <summary>Where on the palette a layer is at one light, and how strongly it shows there.</summary>
+    private static (float Hue, float Level) Evaluate(Layer layer, Vector2 at, double phase)
     {
         var (sin, cos) = MathF.SinCos(layer.Angle * MathF.PI / 180);
         float along = (at.X - 0.5f) * cos + (at.Y - 0.5f) * sin + 0.5f;
@@ -60,6 +83,10 @@ public sealed class EffectEngine
 
         float level = 1; // brightness of this layer, 0 to 1
         float hue = layer.Offset; // place on the palette
+        // Effects that don't move through the colors themselves spread a layer's own colors across it, first to last.
+        if (layer.Colors is { Count: > 1 } own
+            && layer.Effect is (EffectKind.Solid or EffectKind.Wave or EffectKind.Breathe or EffectKind.Flicker or EffectKind.Ripple))
+            hue += Math.Clamp(along, 0, 1) * (own.Count - 1) / own.Count;
         switch (layer.Effect)
         {
             case EffectKind.Solid: break;
@@ -67,6 +94,11 @@ public sealed class EffectEngine
             case EffectKind.Flow: hue += along * layer.Scale - wrapped; break;
             case EffectKind.Noise: hue += Noise(at * layer.Scale, time) * 1.4f; break;
             case EffectKind.Wave: level = Dip(layer.Depth, MathF.Cos(MathF.Tau * (along * layer.Scale - wrapped))); break;
+            case EffectKind.Ripple:
+                float distance = (at - new Vector2(0.5f)).Length() / 0.71f;
+                level = Dip(layer.Depth, MathF.Cos(MathF.Tau * (distance * layer.Scale - wrapped)));
+                break;
+            case EffectKind.Cycle: hue += wrapped; break;
             case EffectKind.Breathe: level = Dip(layer.Depth, MathF.Cos(MathF.Tau * wrapped)); break;
             case EffectKind.Flicker: level = 1 - layer.Depth * Noise(at * layer.Scale + new Vector2(17, 5), time); break;
             case EffectKind.Comet:
@@ -79,11 +111,7 @@ public sealed class EffectEngine
                 break;
         }
 
-        if (layer.Blend == BlendMode.Multiply) return below * (1 + (level - 1) * layer.Opacity);
-        var color = palette.Sample(hue);
-        return layer.Blend == BlendMode.Add
-            ? Vector3.Min(below + color * (level * layer.Opacity), Vector3.One)
-            : Vector3.Lerp(below, color, level * layer.Opacity);
+        return (hue, level);
     }
 
     private static float Dip(float depth, float cosine) => 1 - depth * (0.5f - 0.5f * cosine);
